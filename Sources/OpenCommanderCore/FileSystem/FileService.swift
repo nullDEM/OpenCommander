@@ -129,9 +129,11 @@ public enum Locations {
     }
 
     /// Wolne miejsce na woluminie zawierającym `url` (dla użytkownika, nie dla „purgeable”).
+    /// Dla obrazów dysków i części woluminów zewnętrznych system podaje tu 0 — wtedy bierzemy zwykłe wolne miejsce.
     public static func freeSpace(at url: URL) -> Int64? {
-        (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage
+        guard let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]) else { return nil }
+        if let important = v.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
+        return v.volumeAvailableCapacity.map(Int64.init)
     }
 
     /// Najbliższy istniejący folder (sam `url` lub najbliższy przodek), w ostateczności katalog domowy.

@@ -19,10 +19,8 @@ public struct VolumeUsage: Equatable, Sendable {
 
     /// Pyta system plików — wołać poza wątkiem głównym (odłączony udział sieciowy może długo nie odpowiadać).
     public static func read(at url: URL) -> VolumeUsage? {
-        guard let v = try? url.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey]),
+        guard let v = try? url.resourceValues(forKeys: [.volumeTotalCapacityKey]),
               let total = v.volumeTotalCapacity, total > 0 else { return nil }
-        // Ta sama miara wolnego miejsca co w pasku stanu panelu; gdy system jej nie podaje (np. obrazy dysków) — zwykła.
-        let free = Locations.freeSpace(at: url).flatMap { $0 > 0 ? $0 : nil } ?? Int64(v.volumeAvailableCapacity ?? 0)
-        return VolumeUsage(total: Int64(total), free: free)
+        return VolumeUsage(total: Int64(total), free: Locations.freeSpace(at: url) ?? 0)   // ta sama miara co w pasku stanu panelu
     }
 }

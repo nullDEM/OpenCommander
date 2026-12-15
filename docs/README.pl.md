@@ -6,8 +6,10 @@
 *(EN: a native dual-pane file manager for macOS with local files plus SFTP, FTP, FTPS and WebDAV. UI language: Polish.)*
 
 <p align="center">
-  <img src="screenshots/dark.png" alt="OpenCommander — ciemny motyw, dwa panele z kartami i sekcją Połączenia" width="900"><br>
-  <img src="screenshots/light.png" alt="OpenCommander — jasny motyw" width="900">
+  <img src="screenshots/dark.png" alt="OpenCommander, motyw grafitowy: po lewej folder lokalny, po prawej serwer SFTP, trwa pobieranie z wykresem prędkości" width="900"><br>
+  <sub>Folder lokalny obok serwera SFTP, w trakcie pobierania (motyw grafitowy).</sub><br><br>
+  <img src="screenshots/light.png" alt="OpenCommander, jasny motyw, dwa foldery lokalne z paskami rozmiaru" width="900"><br>
+  <sub>Rozmiary folderów na żywo i paski rozmiaru (motyw jasny).</sub>
 </p>
 
 > **Zakres:** pliki lokalne oraz — na jawne żądanie użytkownika — serwery SFTP, FTP, FTPS i WebDAV (zob. [Połączenia sieciowe](#połączenia-sieciowe)). Aplikacja niczego nie wysyła „do domu” i nie zbiera żadnych danych; łączy się wyłącznie z serwerami, które sam dodasz.
@@ -18,6 +20,39 @@ Wczesna wersja **0.1**. Logika plikowa jest pokryta testami automatycznymi (Swif
 Aplikacja **nie jest notaryzowana** ani podpisana certyfikatem dewelopera — zbuduj ją ze źródeł (poniżej). Działa bez sandboxa i bez Full Disk Access (uzasadnienie: [ARCHITECTURE.md](pl/ARCHITECTURE.md)).
 
 Niektóre pliki są chronione przez macOS (np. odebrane w Wiadomościach lub przez AirDrop) i aplikacja bez Pełnego dostępu do dysku nie może ich przenieść do Kosza. Wtedy OpenCommander prosi o to Finder (zgoda na Automatyzację, tylko woluminy lokalne); możesz też sam nadać Pełny dostęp do dysku.
+
+## Co nowego (grudzień 2026)
+- **Serwery:** otwieranie i edycja plików prosto z serwera z odesłaniem po potwierdzeniu, równoległe transfery, wznawianie przerwanych plików, klucze ECDSA, import zaufania z `known_hosts`.
+- **Oglądanie plików:** widok ikon z miniaturami, panel podglądu na żywo (F3), rozmiary folderów na żywo, mapa zajętości.
+- **Praca z plikami:** archiwa, synchronizacja folderów, podgląd konfliktu z różnicami w tekście, wstrzymywanie kopiowania, „Odłóż z powrotem” z Kosza, tagi Findera, historia operacji.
+- **Poruszanie się:** wpisywanie ścieżki z podpowiedziami (⌘L), paleta poleceń (⌘K), szukanie w treści i po metadanych, klawisze F2–F8, Terminal w folderze.
+- **Wygląd:** pięć motywów, paski rozmiaru, krótkie animacje, wykres prędkości, postęp w Docku, zajętość dysków, kolory serwerów.
+
+## Zrzuty ekranu
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="screenshots/icons-preview.png" alt="Widok ikon z miniaturami zdjęć i panelem podglądu"><br><sub><b>Widok ikon i podgląd na żywo</b> (⌘2, F3), motyw Nord</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/code-preview.png" alt="Plik Swift z kolorowaniem składni w panelu podglądu"><br><sub><b>Podgląd kodu</b> z kolorowaniem składni, na liście paski rozmiaru</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="screenshots/disk-usage.png" alt="Mapa zajętości z listą największych plików"><br><sub><b>Mapa zajętości</b> (⌥⌘U) z listą największych plików</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/compare-sync.png" alt="Porównanie folderów z planem synchronizacji"><br><sub><b>Porównanie i synchronizacja</b> (⇧⌘K) z planem, zanim cokolwiek się zmieni</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="screenshots/conflict.png" alt="Okno konfliktu z obiema wersjami obok siebie"><br><sub><b>Konflikty</b>: obie wersje obok siebie, różnice w tekście, domyślnie nic nie jest nadpisywane</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/archive.png" alt="Zawartość archiwum ZIP"><br><sub><b>Archiwa</b> otwierają się jak foldery</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="screenshots/palette.png" alt="Paleta poleceń ze skrótami"><br><sub><b>Paleta poleceń</b> (⌘K): polecenia i foldery</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/connection.png" alt="Formularz połączenia z wyborem koloru"><br><sub><b>Połączenia</b> z własnym kolorem każdego serwera</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="screenshots/theme-classic.png" alt="Klasyczny niebieski motyw podczas pobierania"><br><sub>Motyw <b>klasyczny niebieski</b></sub></td>
+    <td width="50%" valign="top"><img src="screenshots/theme-nord.png" alt="Motyw Nord podczas pobierania"><br><sub>Motyw <b>Nord</b></sub></td>
+  </tr>
+</table>
+
+<sub>Pliki i serwery są zmyślone; obrazy tworzy [Tools/screenshots](../Tools/screenshots/run.sh) z osobnej, testowej kopii aplikacji.</sub>
 
 ## Funkcje
 **Przeglądanie**
@@ -116,7 +151,7 @@ Wersje są przypięte w `Package.swift` (Citadel `exact`) i `Package.resolved`. 
 - Nic nie jest nadpisywane domyślnie; usuwanie lokalne z poziomu UI to zawsze Kosz (na serwerze: osobne, jawne potwierdzenie — zob. wyżej).
 - Przy przenoszeniu między woluminami źródło jest usuwane dopiero po udanej kopii; kopiowanie folderu do samego siebie jest blokowane; dowiązania symboliczne są kopiowane jako dowiązania.
 - Pliki tymczasowe są rejestrowane w dzienniku — po przerwanej sesji niedokończone kopie są sprzątane, a elementy przerwane w trakcie przenoszenia **przywracane**, nie kasowane.
-- Rozmiary folderów i skróty zawartości są liczone tylko po akcji użytkownika; listowanie nie czyta zawartości plików.
+- Listowanie nie czyta zawartości plików, a skróty zawartości są liczone tylko na żądanie. Rozmiary folderów na żywo czytają wyłącznie metadane, w tle, na woluminach lokalnych; można je wyłączyć w menu Widok.
 - Zmiana nazwy i końcowe przeniesienie używają `renamex_np(RENAME_EXCL)`: element, który pojawi się pod nazwą docelową po sprawdzeniu konfliktu, nigdy nie zostanie zastąpiony.
 - Każda funkcja zmieniająca pliki jest wymieniona razem z testami w [DESTRUCTIVE_ACTIONS.md](pl/DESTRUCTIVE_ACTIONS.md); brak wpisu psuje test, a testy mutacyjne (`Tools/mutate/mutate.py`) dowodzą, że testy bezpieczeństwa wykrywają złamaną regułę.
 
@@ -141,6 +176,7 @@ Jeśli repozytorium leży w folderze synchronizowanym z iCloud (np. Documents), 
 | Skrót | Akcja |
 |---|---|
 | Tab, ⌘` | przełącz panel |
+| ⌥⌘← / ⌥⌘→ | ukryj / pokaż lewy / prawy panel (drugi wypełnia okno; jeden zawsze zostaje) |
 | Enter, ⌘↓ | otwórz |
 | ⌘↑ / ⌘[ / ⌘] | folder nadrzędny / wstecz / dalej |
 | ⌘R | odśwież |
@@ -149,17 +185,26 @@ Jeśli repozytorium leży w folderze synchronizowanym z iCloud (np. Documents), 
 | F5 / F6 | kopiuj / przenieś do drugiego panelu |
 | ⌘C / ⌘V (też ⌥C / ⌥V) | kopiuj / wklej pliki |
 | ⌥⌘C | kopiuj ścieżkę |
-| ⌘⌫ | do Kosza (z potwierdzeniem) |
+| ⌘⌫ | do Kosza (z potwierdzeniem); na serwerze usunięcie po osobnym potwierdzeniu |
 | ⌘E | wysuń wolumin aktywnego panelu |
 | ⌥⌘R | pokaż w Finderze |
 | ⌘F | szukaj w folderze i podfolderach (Esc zamyka) |
 | Spacja | szybki podgląd |
 | ⌘I | panel informacji |
+| ⌘L | wpisz ścieżkę |
+| ⌘1 / ⌘2 | widok listy / ikon |
+| F3 / F4 | panel podglądu / edycja w edytorze tekstu |
+| F7 / F8 | nowy folder / do Kosza |
+| ⌥⌘T | otwórz Terminal w folderze |
+| ⌘Y | historia operacji |
+| ⌘K | paleta poleceń |
+| ⌥⌘U | mapa zajętości |
 | ⇧⌘. | pliki ukryte |
 | ⌘D | dodaj/usuń folder z ulubionych |
 | ⌘T / ⌘W | nowa karta / zamknij kartę (ostatnia karta panelu zamyka okno) |
 | ⇧⌘] / ⇧⌘[ | następna / poprzednia karta |
 | ⌥⌘S | zapisz przestrzeń roboczą |
+| ⌥⌘K | menedżer połączeń |
 | ⇧⌘R | zbiorcza zmiana nazw |
 | ⇧⌘K | porównaj foldery |
 | ⇧⌘/ | lista skrótów |

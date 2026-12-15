@@ -45,7 +45,7 @@ struct RootView: View {
             NSApp.appearance = state.theme.appearance
             state.installFunctionKeyMonitor()
             #if DEBUG
-            if #available(macOS 15.0, *) { UISelfTest.startIfRequested(state); UIFeatureSelfTest.startIfRequested(state) }
+            if #available(macOS 15.0, *) { UISelfTest.startIfRequested(state); UIFeatureSelfTest.startIfRequested(state); UIScreenshots.startIfRequested(state) }
             #endif
         }
         .sheet(item: $state.sheet) { sheet in
