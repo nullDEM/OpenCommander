@@ -160,6 +160,30 @@ final class RemoteTransferTests: TempDirTestCase {
         XCTAssertEqual(names(dest), [], "niekompletny plik nie może się pojawić ani zostać jako tymczasowy")
     }
 
+    /// Nazwa z serwera wskazująca poza folder pobierania nie może doprowadzić do usunięcia cudzego pliku przy sprzątaniu.
+    func testTraversalNameNeverDeletesAFileOutsideTheDownload() async throws {
+        let victim = try makeFile("uciekinier.txt", "OFIARA")
+        provider.seedDir("/d/evil")
+        provider.injectedListNames["/d/evil"] = [
+            RemoteEntry(name: "../../uciekinier.txt", kind: .file, size: 1),
+            RemoteEntry(name: "ok.txt", kind: .file, size: 2),
+        ]
+        provider.seedFile("/d/evil/ok.txt", "OK")
+        let dest = try makeDir("pobrane")
+        _ = await run(FileOperation(kind: .copy, sources: [remoteURL("/d/evil")], destination: dest))
+        XCTAssertEqual(read(victim), "OFIARA", "plik poza folderem pobierania nietknięty")
+    }
+
+    /// Folder z serwera o nazwie z „..” nie może zostać utworzony poza folderem pobierania.
+    func testTraversalFolderNameIsNotCreatedOutsideTheDownload() async throws {
+        provider.seedDir("/d/evil")
+        provider.injectedListNames["/d/evil"] = [RemoteEntry(name: "../../uciekinier-folder", kind: .directory)]
+        let dest = try makeDir("pobrane")
+        let r = await run(FileOperation(kind: .copy, sources: [remoteURL("/d/evil")], destination: dest))
+        XCTAssertEqual(r.failures.count, 1, r.summary)
+        XCTAssertFalse(exists(root.appendingPathComponent("uciekinier-folder")), "folder o nazwie z „..” nie powstaje poza celem")
+    }
+
     func testMaliciousNamesFromServerAreBlockedDuringDownload() async throws {
         provider.seedDir("/d/evil")
         provider.injectedListNames["/d/evil"] = [

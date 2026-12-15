@@ -8,7 +8,7 @@ struct PanelEmptyOverlay: View {
     var body: some View {
         if panel.visibleEntries.isEmpty && !panel.isLoading && !panel.isSearching && panel.loadError == nil {
             VStack(spacing: 6) {
-                Image(systemName: panel.isFiltering ? "magnifyingglass" : "tray")
+                Image(systemName: panel.isNarrowed ? "magnifyingglass" : "tray")
                     .font(.largeTitle).foregroundStyle(.tertiary)
                 Text(message).foregroundStyle(.secondary)
             }
@@ -17,7 +17,10 @@ struct PanelEmptyOverlay: View {
     }
 
     private var message: String {
-        if panel.isFiltering { "Brak wyników dla „\(panel.filterText)”" }
+        if panel.isFiltering && panel.contentSearch && panel.isSearching { "Szukam w Spotlight…" }
+        else if panel.isFiltering && panel.contentSearch { "Spotlight nie znalazł „\(panel.filterText)” (folder może nie być zindeksowany)" }
+        else if panel.isFiltering { "Brak wyników dla „\(panel.filterText)”" }
+        else if panel.criteria.isActive { "Brak elementów pasujących do filtrów" }
         else if panel.showHidden { "Folder jest pusty" }
         else { "Brak widocznych elementów" }
     }

@@ -4,9 +4,14 @@ import Foundation
 public enum FileFilter {
     /// Dopasowanie niewrażliwe na wielkość liter i znaki diakrytyczne („zolc” znajdzie „Żółć”).
     /// „ł” nie ma rozkładu Unicode, więc jest składane do „l” jawnie.
-    public static func apply(_ entries: [FileEntry], text: String) -> [FileEntry] {
+    /// `tag:nazwa` filtruje po tagach Findera (z mapy `tags`: identyfikator → nazwy tagów).
+    public static func apply(_ entries: [FileEntry], text: String, tags: [String: [String]] = [:]) -> [FileEntry] {
         let q = fold(text.trimmingCharacters(in: .whitespaces))
         guard !q.isEmpty else { return entries }
+        if q.hasPrefix("tag:") {
+            let t = String(q.dropFirst(4)).trimmingCharacters(in: .whitespaces)
+            return entries.filter { e in (tags[e.id] ?? []).contains { t.isEmpty || fold($0).contains(t) } }
+        }
         return entries.filter { $0.foldedName.contains(q) }
     }
 

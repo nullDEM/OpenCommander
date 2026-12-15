@@ -33,12 +33,23 @@ moved to the Trash by an app without Full Disk Access. In that case OpenCommande
 | Two independent panels | Tabs in each panel (⌘T, up to 10), workspaces that save and restore both panels' tabs; either panel can be hidden (⌥⌘← / ⌥⌘→) so the other fills the window |
 | Browsing | Multi-select table with sorting, breadcrumbs, history, draggable divider, configurable columns, automatic refresh of the open folder |
 | Sidebar | Favorites, places, volumes (with an **eject** button for USB drives, cards and disk images, never the system disk), recent locations, **connections** |
-| Search | ⌘F by name in the folder and subfolders (case and diacritics insensitive), Quick Look on Space, info panel (⌘I) with folder size computed on demand only |
-| Copy, move, rename, trash | Operation queue with live progress (bytes, speed, estimated time), cancelling even in the middle of a large file |
-| Conflicts | Skip / keep both / replace; nothing is overwritten by default and replaced local items go to the Trash |
+| Search | ⌘F by name in the folder and subfolders (case and diacritics insensitive; `tag:name` filters by Finder tag), Quick Look on Space, info panel (⌘I) with an image / document preview and pixel size |
+| List and icon view | ⌘1 / ⌘2 per panel; the icon grid shows Quick Look thumbnails (photos, PDF, video), sizes and tags |
+| Live preview | F3: a preview pane next to the panels — text and code with syntax colors, Markdown, photos, PDF, and everything else Quick Look can show |
+| Path bar and command palette | ⌘L (or double-click the path) to type a path with folder suggestions (`~/…`, relative, or a favorite's name); ⌘K palette with fuzzy search over menu commands and folders |
+| Sizes | Live folder sizes in local panels (View menu, on by default; computed in the background, cancellable, never on servers or network volumes); disk usage map (treemap) with the largest files (⌥⌘U) |
+| Copy, move, rename, trash | Operation queue with live progress (bytes, speed, estimated time), pausing and resuming local copies, cancelling even in the middle of a large file; Trash in the sidebar with **Put Back** for items trashed by OpenCommander |
+| Conflicts | Skip / keep both / replace; nothing is overwritten by default and replaced local items go to the Trash; the sheet shows both versions side by side and a line diff for text files |
+| Archives | Double-click a ZIP / TAR / 7z / RAR… to browse it like a folder; extract or compress to ZIP with the system's `bsdtar` / `ditto` / `zip` (never overwriting, entries cannot escape the target) |
+| Finder tags | Colored dots in the list, a Tags menu, `tag:` filter |
+| Content and metadata search | In the filter bar: search file contents through the Spotlight index (the app does not read the files itself), and quick filters by kind, modification date and size |
+| Operation history | ⌘Y: what was copied, moved, trashed, extracted, put back — from where to where, with the result; a record only, no undo |
+| Terminal and paths | ⌥⌘T opens Terminal (or iTerm, Ghostty, Warp…) in the folder; "Copy path as" (quoted, `~`, `file://`, name, parent) |
+| Appearance | Themes (system, graphite, light, Nord, classic blue: View → Motyw), size bars in the Size column, short animations (off with Reduce Motion), a transfer speed chart, progress on the Dock icon, volume usage in the sidebar, a color for every server |
+| Function keys | Total Commander style: F2 rename, F3 preview, F4 edit, F5 copy, F6 move, F7 new folder, F8 Trash, with an optional key bar |
 | Clipboard and drag and drop | ⌘C / ⌘V (also with Finder), dragging between panels and from Finder |
 | Batch rename | ⇧⌘R with a before → after preview and collision blocking |
-| Compare folders | ⇧⌘K by name, size and date, with copying of the differences |
+| Compare and sync folders | ⇧⌘K by name, size and date, with copying of the differences; synchronization (one-way, both ways, mirror) with a plan preview — replaced or mirrored-away items go to the Trash, ambiguous conflicts are skipped |
 | Duplicate finder | By content (SHA-256), only on demand; removal goes to the Trash and always keeps one copy |
 | Network connections | SFTP, FTP, FTPS (explicit and implicit TLS) and WebDAV; each panel can show a local folder or a server location |
 | Secrets | Passwords and key passphrases only in the Keychain (or in memory for the session), never in settings files or logs |
@@ -57,10 +68,11 @@ sidebar connects and opens its start folder in the active panel.
 | | SFTP | FTP | FTPS (explicit / implicit) | WebDAV |
 |---|---|---|---|---|
 | Encryption | SSH | **none** (needs explicit consent in the profile) | TLS 1.2, certificate and host name verified | HTTPS (HTTP only after explicit consent, with a warning) |
-| Login | password, key (Ed25519 / RSA, also with a passphrase) | password, anonymous | password, anonymous | password (Basic / Digest), anonymous |
+| Login | password, key (Ed25519 / RSA / ECDSA, also with a passphrase — see limitations) | password, anonymous | password, anonymous | password (Basic / Digest), anonymous |
 | List, download, upload | ✅ | ✅ (MLSD, LIST as a heuristic fallback) | ✅ | ✅ |
 | New folder, rename, delete | ✅ | ✅ | ✅ | ✅ |
-| Resuming interrupted transfers | ❌ | ❌ | ❌ | ❌ |
+| Resuming interrupted transfers (on request, verified) | download + upload | download + upload | download + upload | download only (server must support Range) |
+| Parallel transfers inside a folder | separate connections | separate connections | separate connections | shared connection |
 | Moving between local and remote | ❌ (copy only) | ❌ | ❌ | ❌ |
 | Server to server copy | ❌ | ❌ | ❌ | ❌ |
 | Server verification | key fingerprint (asked on first connect, blocked when it changes) | n/a | TLS certificate | TLS certificate |
@@ -73,6 +85,19 @@ What this means in practice:
 - Uploads go through a temporary name `.opencommander-tmp-…` and a rename after the size check, so an
   interrupted or cancelled transfer never leaves a file that looks complete. **Retry** restarts the failed
   item from the beginning; nothing is retried automatically.
+- **Resume** (*Wznów przerwane* in the operations bar) appears only after a single file was cut off by a lost
+  connection or a timeout (not after cancelling or a data error). It continues only if the source still has the
+  same size and date and the last up to 64 KiB of the partial copy match the source; otherwise the leftover (our own
+  `.opencommander-tmp-…` file) is removed and the file starts over. This is not a full checksum. Folders are
+  retried from the beginning; unresumed partial downloads are removed after 7 days.
+- **Parallel transfers:** files inside a folder go 1–4 at a time (*Połączenia → Równoległe transfery*, default 3).
+  SFTP and FTP open extra connections with the same credentials and close them afterwards; if one cannot connect
+  the transfer continues with fewer.
+- **Opening a file from a server** (double-click, *Otwórz (pobierz kopię)*, F4 to edit) downloads a working copy
+  into a new folder under the app's Caches and opens it. A bar shows changed copies; **Wyślij na serwer…** asks
+  first (server, path, a warning when the file on the server changed since the download, no Trash on servers) and
+  replaces the server file through the same temporary-name upload. Nothing is sent automatically. Closing a copy
+  with unsent changes asks; closed copies go to the Trash.
 - The local source is never deleted after an upload. Symbolic links on a server are neither followed nor copied.
 - File names coming from a server are untrusted: names with `/`, `..` or control characters are rejected
   (protection against path traversal and FTP command injection).
@@ -88,23 +113,27 @@ What this means in practice:
   PEM key blocks). The app does not write logs to disk.
 - **SFTP:** on first connect you see the host, port, key type and SHA256 fingerprint; trust is saved only after
   you accept. **A changed key blocks the connection without asking.** The trusted list (view / remove) is under
-  *Połączenia → Zaufane serwery SSH*. It is the app's own file, **not** full `~/.ssh/known_hosts` support
-  (no hashed host names, patterns, certificates or `@revoked`).
+  *Połączenia → Zaufane serwery SSH*. It is the app's own file. *Połączenia → Importuj zaufanie z known_hosts…*
+  reads a `known_hosts` file (never changes it) and imports chosen keys for concrete host names (Ed25519, RSA,
+  ECDSA); hashed names, patterns, `@cert-authority` and `@revoked` lines are skipped and listed. An imported key
+  never replaces a different trusted key of the same type.
 - **FTPS:** there is no "accept everything": an untrusted or mismatching certificate ends the connection, and a
   server without TLS never makes the app silently fall back to plain FTP (the password is not sent). **WebDAV:**
   no redirects to another host, no HTTPS to HTTP downgrade, credentials only to the host of the base address.
 
 ### Limitations
-- Transfers are not resumed. SFTP sends data sequentially in 32 KiB chunks, so on high-latency links it is slower
-  than the OpenSSH client.
-- SFTP: the Citadel library reads Ed25519 and RSA keys in OpenSSH format (no ECDSA, no legacy PEM) and
+- Resume works for single files only (not folders) and is verified by size, date and a 64 KiB overlap, not a full
+  checksum. WebDAV cannot resume uploads. SFTP sends data sequentially in 32 KiB chunks per connection, so on
+  high-latency links a single file is slower than with the OpenSSH client.
+- SFTP keys: Ed25519 and RSA in OpenSSH format (also encrypted), ECDSA P-256/384/521 in OpenSSH format
+  (unencrypted only), PEM (SEC1 / PKCS#8) and encrypted PKCS#8 with 3DES. Encrypted OpenSSH ECDSA keys and AES
+  PKCS#8 are refused with a hint (macOS cannot decrypt them; convert the key or use Ed25519). The Citadel library
   supports only Ed25519 / ECDSA **host** keys, so servers that offer only RSA/DSA host keys cannot be reached over
   SFTP (use FTPS there). It builds on a fork of `swift-nio-ssh` (see [ARCHITECTURE.md](ARCHITECTURE.md)).
 - FTP: without MLSD the times from `LIST` are approximate and unusual list formats are skipped and counted, not
   guessed. One connection, operations run one at a time. File names are UTF-8. FTPS is capped at TLS 1.2
   because many servers (for example ProFTPD) require TLS session reuse on the data channel.
 - WebDAV: no locking (LOCK) and no PROPPATCH; with Digest authentication an upload body may be sent twice.
-  Files in a remote panel are not opened directly: copy them to disk first.
 - Remote items have no Quick Look, no "Reveal in Finder" and no favorites; batch rename, folder comparison and
   duplicates work on local folders only.
 - A remote listing refreshes manually (⌘R) and after the app's own operations; there is no change watcher.
@@ -146,6 +175,10 @@ cryptography are not implemented in this project.
 - Temporary files are recorded in a journal: after an interrupted session unfinished copies are cleaned up and
   items interrupted in the middle of a move are **restored**, not deleted.
 - Folder sizes and content hashes are computed only after a user action; listing never reads file contents.
+- Renames and final moves use `renamex_np(RENAME_EXCL)`: an item that appears under the target name after the conflict
+  check is never replaced.
+- Every function that changes files is listed with its tests in [DESTRUCTIVE_ACTIONS.md](DESTRUCTIVE_ACTIONS.md); a test
+  fails when one is missing, and mutation tests (`Tools/mutate/mutate.py`) prove the safety tests catch a broken rule.
 
 Details and rules for contributors: [CLAUDE.md](CLAUDE.md).
 
@@ -185,6 +218,14 @@ If the repository lives in an iCloud-synced folder (for example Documents), code
 | ⌘F | search in the folder and subfolders (Esc closes) |
 | Space | Quick Look |
 | ⌘I | info panel |
+| ⌘L | type a path |
+| ⌘1 / ⌘2 | list / icon view |
+| F3 / F4 | preview pane / edit in the text editor |
+| F7 / F8 | new folder / move to Trash |
+| ⌥⌘T | open Terminal in the folder |
+| ⌘Y | operation history |
+| ⌘K | command palette |
+| ⌥⌘U | disk usage map |
 | ⇧⌘. | hidden files |
 | ⌘D | add / remove the folder from favorites |
 | ⌘T / ⌘W | new tab / close tab (the last tab of a panel closes the window) |
@@ -209,5 +250,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). File logic must have tests on temporary 
 tests only against local servers inside the test process.
 
 ## License and credits
-MIT, see [LICENSE](LICENSE). App icon: [Tools/icon](Tools/icon/README.md) (designed with the
+MIT, see [LICENSE](LICENSE). Several ideas (bulk listing with `getattrlistbulk`, `RENAME_EXCL` renames, watching a
+folder before reading it, path normalization without disk access, the destructive-actions map and mutation tests,
+and the features path typing, command palette, disk usage map, conflict preview, pause, sync, archives, Put Back and
+tags) come from [Strata Files](https://github.com/cristipufu/strata-files) by Cristian Pufu (MIT); the code is our own.
+App icon: [Tools/icon](Tools/icon/README.md) (designed with the
 [logo-design](https://github.com/kaankiziltug/logo-design-skill) skill, MIT).

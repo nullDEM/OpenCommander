@@ -16,6 +16,12 @@ public final class PanelState: Identifiable {
     public var filterText = "" { didSet { if filterText != oldValue { recomputeVisible(); pruneSelectionToVisible(); scheduleSearch() } } }
     /// Gdy włączone, filtr przeszukuje też podfoldery (rekurencyjnie), a nie tylko bieżącą listę.
     public var searchSubfolders = true { didSet { if searchSubfolders != oldValue { scheduleSearch(); recomputeVisible(); pruneSelectionToVisible() } } }
+    /// Szukanie w treści plików przez Spotlight (zamiast po nazwie w podfolderach).
+    public var contentSearch = false { didSet { if contentSearch != oldValue { scheduleSearch(); recomputeVisible(); pruneSelectionToVisible() } } }
+    /// Filtry metadanych (rodzaj, data, rozmiar) nałożone na listę i wyniki wyszukiwania.
+    public var criteria = FilterCriteria() { didSet { if criteria != oldValue { recomputeVisible(); pruneSelectionToVisible() } } }
+    /// Filtr tekstowy lub filtry metadanych zawężają listę.
+    public var isNarrowed: Bool { isFiltering || criteria.isActive }
     public private(set) var isSearching = false
     public private(set) var searchTruncated = false
     @ObservationIgnored private var searchResults: [FileEntry]?
@@ -27,12 +33,28 @@ public final class PanelState: Identifiable {
     public private(set) var showHidden: Bool
     /// Wolne miejsce na woluminie bieżącego folderu (`nil`, dopóki nieznane).
     public private(set) var freeSpace: Int64?
+    /// Tagi Findera elementów bieżącego folderu (tylko lokalnie; czytane w tle po załadowaniu listy).
+    public private(set) var tags: [FileEntry.ID: [String]] = [:]
+    /// Rozmiary folderów liczone na żywo (gdy włączone `liveFolderSizes`): identyfikator → bajty.
+    public private(set) var folderSizes: [FileEntry.ID: Int64] = [:]
+    public private(set) var isMeasuringFolders = false
+    /// Rozmiary folderów na żywo — włącza użytkownik (menu Widok). Nigdy na serwerach ani woluminach sieciowych.
+    public var liveFolderSizes = false {
+        didSet {
+            guard liveFolderSizes != oldValue else { return }
+            if liveFolderSizes { startMetadata() } else { sizeTask?.cancel(); sizeTask = nil; isMeasuringFolders = false; folderSizes = [:]; if sortKey == .size { resortForSizes() } }
+        }
+    }
+    @ObservationIgnored private var tagTask: Task<Void, Never>?
+    @ObservationIgnored private var sizeTask: Task<Void, Never>?
     public private(set) var back: [URL] = []
     public private(set) var forward: [URL] = []
 
     @ObservationIgnored public var onStateChange: (() -> Void)?
     /// Listowanie lokalizacji zdalnych (`ocremote://…`); ustawiane przez aplikację. Bez niego zdalny adres kończy się błędem.
     @ObservationIgnored public var remoteLister: (@Sendable (RemoteLocation) async throws -> [FileEntry])?
+    /// Odczyt folderu lokalnego (podmieniany w testach).
+    @ObservationIgnored var localLister: @Sendable (URL, Bool) async throws -> [FileEntry] = { try await DirectoryLister.list($0, showHidden: $1) }
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var sortTask: Task<Void, Never>?
     /// Zwiększane przy każdej zmianie kolejności i przy każdym załadowaniu — nieaktualne sortowanie w tle jest wtedy odrzucane.
@@ -52,8 +74,8 @@ public final class PanelState: Identifiable {
 
     private enum HistoryMode { case push, back, forward, none }
 
-    /// Lokalne adresy są normalizowane; zdalne (`ocremote://`) zostają bez zmian.
-    static func normalize(_ url: URL) -> URL { url.isFileURL ? url.standardizedFileURL : url }
+    /// Lokalne adresy są normalizowane tekstowo (bez pytania dysku — wołane na wątku głównym); zdalne bez zmian.
+    static func normalize(_ url: URL) -> URL { PathSpelling.standardized(url) }
     /// Klucz tożsamości lokalizacji: ścieżka lokalna albo pełny adres zdalny (ta sama ścieżka na dwóch serwerach to dwie lokalizacje).
     static func key(_ url: URL) -> String { url.isFileURL ? url.path : url.absoluteString }
 
@@ -75,7 +97,9 @@ public final class PanelState: Identifiable {
         return location.path != "/"
     }
     /// Filtr działa na całym drzewie pod bieżącym folderem (wyniki mogą leżeć w podfolderach).
-    public var isRecursiveSearch: Bool { searchSubfolders && isFiltering && !isRemote }
+    /// Filtr `tag:` działa na bieżącej liście (tagi znamy tylko dla wpisów tego folderu).
+    public var isRecursiveSearch: Bool { (searchSubfolders || contentSearch) && isFiltering && !isRemote && !isTagFilter }
+    var isTagFilter: Bool { filterText.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("tag:") }
     public var isFiltering: Bool { !filterText.trimmingCharacters(in: .whitespaces).isEmpty }
     public var selectedEntries: [FileEntry] {
         guard !selection.isEmpty else { return [] }
@@ -93,7 +117,7 @@ public final class PanelState: Identifiable {
         guard !selection.isEmpty else { return summary }
         for e in visibleEntries where selection.contains(e.id) {
             summary.count += 1
-            if let size = e.size { summary.knownSize += size } else { summary.withUnknownSize += 1 }
+            if let size = e.size ?? folderSizes[e.id] { summary.knownSize += size } else { summary.withUnknownSize += 1 }
         }
         return summary
     }
@@ -101,8 +125,16 @@ public final class PanelState: Identifiable {
     public var selectedWithUnknownSize: Int { selectionSummary.withUnknownSize }
 
     private func recomputeVisible() {
-        if isRecursiveSearch, let results = searchResults { visibleEntries = FileFilter.apply(results, text: filterText) }
-        else { visibleEntries = FileFilter.apply(entries, text: filterText) }
+        let base: [FileEntry]
+        if isRecursiveSearch, let results = searchResults {
+            // Wyniki Spotlight pasują po treści, nie po nazwie — nie filtrujemy ich ponownie po nazwie.
+            base = contentSearch ? results : FileFilter.apply(results, text: filterText, tags: tags)
+        } else if isRecursiveSearch && contentSearch {
+            base = []
+        } else {
+            base = FileFilter.apply(entries, text: filterText, tags: tags)
+        }
+        visibleEntries = criteria.apply(base)
     }
 
     // MARK: - Nawigacja
@@ -122,7 +154,7 @@ public final class PanelState: Identifiable {
     public func goUp() {
         guard canGoUp else { return }
         let child = location
-        let parent = location.remoteLocation.map { $0.parent.url } ?? location.deletingLastPathComponent().standardizedFileURL
+        let parent = location.remoteLocation.map { $0.parent.url } ?? PathSpelling.standardized(location.deletingLastPathComponent())
         load(parent, mode: .push, select: [Self.key(child)])
     }
 
@@ -143,8 +175,9 @@ public final class PanelState: Identifiable {
         sortGeneration &+= 1
         let generation = sortGeneration
         sortTask?.cancel()
+        let sizes = folderSizes
         if entries.count < Self.asyncSortThreshold && (searchResults?.count ?? 0) < Self.asyncSortThreshold {
-            entries = FileSorter.sorted(entries, by: key, ascending: ascending)
+            entries = FileSorter.sorted(entries, by: key, ascending: ascending, folderSizes: sizes)
             searchResults = searchResults.map { FileSorter.sorted($0, by: key, ascending: ascending) }
             recomputeVisible()
             onStateChange?()
@@ -154,7 +187,7 @@ public final class PanelState: Identifiable {
         onStateChange?()
         let current = entries, results = searchResults
         sortTask = Task { [weak self] in
-            let sortedEntries = await Self.sortedInBackground(current, key: key, ascending: ascending)
+            let sortedEntries = await Self.sortedInBackground(current, key: key, ascending: ascending, folderSizes: sizes)
             var sortedResults: [FileEntry]?
             if let results { sortedResults = await Self.sortedInBackground(results, key: key, ascending: ascending) }
             guard let self, generation == self.sortGeneration else { return } // w międzyczasie zmieniono kolejność lub załadowano folder
@@ -188,9 +221,78 @@ public final class PanelState: Identifiable {
     }
 
     /// Sortuje poza głównym wątkiem (małe listy — od razu).
-    nonisolated static func sortedInBackground(_ entries: [FileEntry], key: SortKey, ascending: Bool) async -> [FileEntry] {
-        if entries.count < asyncSortThreshold { return FileSorter.sorted(entries, by: key, ascending: ascending) }
-        return await Task.detached(priority: .userInitiated) { FileSorter.sorted(entries, by: key, ascending: ascending) }.value
+    nonisolated static func sortedInBackground(_ entries: [FileEntry], key: SortKey, ascending: Bool,
+                                               folderSizes: [String: Int64] = [:]) async -> [FileEntry] {
+        if entries.count < asyncSortThreshold { return FileSorter.sorted(entries, by: key, ascending: ascending, folderSizes: folderSizes) }
+        return await Task.detached(priority: .userInitiated) {
+            FileSorter.sorted(entries, by: key, ascending: ascending, folderSizes: folderSizes)
+        }.value
+    }
+
+    // MARK: - Tagi i rozmiary folderów (w tle)
+
+    /// Po załadowaniu listy: tagi (lokalnie) i — gdy włączone — rozmiary folderów. Poprzednie zadania są przerywane.
+    private func startMetadata() {
+        tagTask?.cancel(); sizeTask?.cancel()
+        guard location.isFileURL else { tags = [:]; folderSizes = [:]; isMeasuringFolders = false; return }
+        let list = entries, root = location
+        tagTask = Task { [weak self] in
+            let urls = list.map(\.url)
+            let found = await Task.detached(priority: .utility) { FileTags.read(urls) }.value
+            guard let self, !Task.isCancelled, self.location == root else { return }
+            if found != self.tags { self.tags = found; if self.filterText.lowercased().hasPrefix("tag:") { self.recomputeVisible() } }
+        }
+        guard liveFolderSizes else { if !folderSizes.isEmpty { folderSizes = [:] }; isMeasuringFolders = false; return }
+        let ids = Set(list.map(\.id))
+        let kept = folderSizes.filter { ids.contains($0.key) }
+        if kept.count != folderSizes.count { folderSizes = kept }
+        let folders = list.filter { $0.isDirectory && !$0.isSymbolicLink }
+        guard !folders.isEmpty else { isMeasuringFolders = false; return }
+        isMeasuringFolders = true
+        sizeTask = Task { [weak self] in
+            let local = await Task.detached { Self.isLocalVolume(root) }.value
+            guard local else { self?.isMeasuringFolders = false; return }
+            var pending: [String: Int64] = [:]
+            var lastPublish = ContinuousClock.now
+            for folder in folders {
+                if Task.isCancelled { return }
+                let url = folder.url
+                let measured = await Task.detached(priority: .utility) { try? FolderSizer.measureSync(url) }.value
+                if Task.isCancelled { return }
+                if let measured { pending[folder.id] = measured.bytes }
+                if ContinuousClock.now - lastPublish > .milliseconds(300) {
+                    guard let self, self.location == root else { return }
+                    self.folderSizes.merge(pending) { _, new in new }; pending = [:]
+                    lastPublish = .now
+                }
+            }
+            guard let self, self.location == root, !Task.isCancelled else { return }
+            self.folderSizes.merge(pending) { _, new in new }
+            self.isMeasuringFolders = false
+            if self.sortKey == .size { self.resortForSizes() }
+        }
+    }
+
+    private func resortForSizes() { setSort(key: sortKey, ascending: sortAscending) }
+
+    nonisolated static func isLocalVolume(_ url: URL) -> Bool {
+        let v = try? url.resourceValues(forKeys: [.volumeIsLocalKey, .volumeIsBrowsableKey])
+        return v?.volumeIsLocal ?? false
+    }
+
+    /// Odświeża tagi po ich zmianie przez użytkownika (menu kontekstowe).
+    public func refreshTags() { startMetadataTagsOnly() }
+
+    private func startMetadataTagsOnly() {
+        tagTask?.cancel()
+        guard location.isFileURL else { return }
+        let urls = entries.map(\.url), root = location
+        tagTask = Task { [weak self] in
+            let found = await Task.detached(priority: .userInitiated) { FileTags.read(urls) }.value
+            guard let self, !Task.isCancelled, self.location == root else { return }
+            self.tags = found
+            self.recomputeVisible()
+        }
     }
 
     /// Czeka na zakończenie bieżącego ładowania i sortowania w tle (testy).
@@ -207,6 +309,10 @@ public final class PanelState: Identifiable {
         let gen = generation
         if !isLoading { isLoading = true }
         let hidden = showHidden
+        // Obserwujemy folder *przed* odczytem: zmiana zrobiona w trakcie listowania nie przepadnie (zdarzenie w trakcie
+        // ładowania ustawia `needsReload`, a po zatwierdzeniu wyniku folder jest czytany jeszcze raz). Za Strata Files.
+        if target.isFileURL { watchIfNeeded(target) }
+        let lister = localLister
         loadTask = Task { [weak self] in
             do {
                 let list: [FileEntry]
@@ -214,11 +320,11 @@ public final class PanelState: Identifiable {
                     guard let lister = self?.remoteLister else { throw NetworkError.unsupported("brak obsługi połączeń zdalnych") }
                     list = try await lister(remote).filter { hidden || !$0.isHidden }
                 } else {
-                    list = try await DirectoryLister.list(target, showHidden: hidden)
+                    list = try await lister(target, hidden)
                 }
                 guard let self, gen == self.generation else { return } // nieaktualny wynik
                 let key = self.sortKey, ascending = self.sortAscending
-                let sorted = await Self.sortedInBackground(list, key: key, ascending: ascending)
+                let sorted = await Self.sortedInBackground(list, key: key, ascending: ascending, folderSizes: self.folderSizes)
                 guard gen == self.generation else { return }
                 self.commit(target, sorted, sortedBy: (key, ascending), mode, select)
             } catch is CancellationError {
@@ -226,6 +332,8 @@ public final class PanelState: Identifiable {
             } catch {
                 guard let self, gen == self.generation else { return }
                 self.isLoading = false
+                // Nie udało się wejść: obserwujemy z powrotem folder, który panel nadal pokazuje.
+                if self.location.isFileURL { self.watchIfNeeded(self.location) } else { self.stopWatching() }
                 self.loadError = OperationError.map(error, item: target.lastPathComponent)
             }
         }
@@ -247,8 +355,10 @@ public final class PanelState: Identifiable {
         }
     }
 
+    private func stopWatching() { watcher?.stop(); watcher = nil; watchedPath = nil }
+
     private func reloadIfIdle() {
-        guard location.isFileURL else { return }
+        guard watchedPath != nil else { return }  // zdarzenie spóźnione po przejściu na serwer zdalny
         let wait = Self.minWatcherReloadInterval - (ProcessInfo.processInfo.systemUptime - lastWatcherReload)
         if wait > 0 {
             // Za wcześnie po poprzednim odświeżeniu: jedno odroczone odświeżenie zbierze wszystkie zdarzenia z tego czasu.
@@ -292,11 +402,11 @@ public final class PanelState: Identifiable {
             refreshFreeSpace(for: target)
         } else {
             // Serwer zdalny: bez obserwatora zmian (odświeżanie ręczne/po operacjach) i bez informacji o wolnym miejscu.
-            watcher?.stop(); watcher = nil; watchedPath = nil; freeSpace = nil
+            stopWatching(); freeSpace = nil
         }
         if changed { filterText = "" }
         // Kolejność mogła się zmienić w trakcie ładowania — wtedy sortujemy ponownie (rzadko).
-        let ordered = sortedBy == (sortKey, sortAscending) ? list : FileSorter.sorted(list, by: sortKey, ascending: sortAscending)
+        let ordered = sortedBy == (sortKey, sortAscending) ? list : FileSorter.sorted(list, by: sortKey, ascending: sortAscending, folderSizes: folderSizes)
         sortGeneration &+= 1 // odrzuca sortowanie w tle zlecone przed tym załadowaniem
         let listChanged = ordered != entries
         if listChanged { entries = ordered }  // odświeżenie bez zmian nie przerysowuje tabeli
@@ -317,6 +427,7 @@ public final class PanelState: Identifiable {
         if isRecursiveSearch && !changed { scheduleSearch() }
         // Zapis ustawień i „ostatnie” dotyczą zmiany lokalizacji; samo odświeżenie tej samej listy nie zmienia niczego do zapisania.
         if changed { onStateChange?() }
+        if listChanged || changed { startMetadata() }
         if needsReload { needsReload = false; reloadIfIdle() }
     }
 
@@ -328,14 +439,16 @@ public final class PanelState: Identifiable {
             recomputeVisible()
             return
         }
-        let query = filterText, root = location, hidden = showHidden
+        let query = filterText, root = location, hidden = showHidden, content = contentSearch
         isSearching = true
         searchTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             do {
-                let result = try await RecursiveSearch.search(root: root, query: query, showHidden: hidden)
-                guard let self, !Task.isCancelled, self.location == root else { return }
+                let result = content
+                    ? try await SpotlightSearch.search(root: root, text: query, showHidden: hidden)
+                    : try await RecursiveSearch.search(root: root, query: query, showHidden: hidden)
+                guard let self, !Task.isCancelled, self.location == root, self.contentSearch == content else { return }
                 let key = self.sortKey, ascending = self.sortAscending
                 var sorted = await Self.sortedInBackground(result.entries, key: key, ascending: ascending)
                 guard !Task.isCancelled, self.location == root else { return }

@@ -25,6 +25,10 @@ struct ShortcutsView: View {
             ("F5  (fn+F5)", "kopiuj do drugiego panelu"),
             ("F6  (fn+F6)", "przenieś do drugiego panelu"),
             ("F2  (fn+F2)", "zmień nazwę zaznaczonego elementu"),
+            ("F4", "edytuj w edytorze tekstu"),
+            ("F7", "nowy folder"),
+            ("F8", "przenieś do Kosza (na serwerze: usuń, z potwierdzeniem)"),
+            ("⌥⌘T", "otwórz Terminal w folderze"),
             ("⇧⌘N", "nowy folder"),
             ("⌘⌫", "przenieś do Kosza (z potwierdzeniem)"),
             ("⌘E", "wysuń wolumin aktywnego panelu"),
@@ -40,6 +44,10 @@ struct ShortcutsView: View {
             ("⌘F", "szukaj w folderze i podfolderach (Esc zamyka)"),
             ("Spacja", "szybki podgląd (Quick Look)"),
             ("⌘I", "panel informacji"),
+            ("F3", "panel podglądu na żywo (tekst, kod, Markdown, zdjęcia, PDF)"),
+            ("⌘1  /  ⌘2", "widok listy / widok ikon"),
+            ("⌘L", "wpisz ścieżkę (podpowiedzi folderów)"),
+            ("⌘K", "paleta poleceń"),
             ("⇧⌘.", "pokaż / ukryj pliki ukryte"),
         ]),
         g("Karty i przestrzenie", [
@@ -50,7 +58,9 @@ struct ShortcutsView: View {
         ]),
         g("Narzędzia", [
             ("⇧⌘R", "zmień nazwy zaznaczonych (zbiorczo)"),
-            ("⇧⌘K", "porównaj foldery obu paneli"),
+            ("⇧⌘K", "porównaj i synchronizuj foldery obu paneli"),
+            ("⌘Y", "historia operacji"),
+            ("⌥⌘U", "mapa zajętości dysku"),
             ("—", "duplikaty: menu Narzędzia → Znajdź duplikaty w tym folderze"),
         ]),
         g("Mysz", [

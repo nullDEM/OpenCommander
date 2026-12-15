@@ -16,7 +16,7 @@ Two panels, table, sorting, selection, navigation, breadcrumbs, hidden files, op
 - [x] current folder filter
 - [x] info panel, folder size on demand
 - [x] workspaces (`Workspace`)
-- [ ] typing a path, icon view
+- [x] typing a path (⌘L, suggestions), icon view (⌘2)
 - [x] draggable divider between panels (own Layout, no HSplitView)
 - [x] automatic folder refresh (DispatchSource, not full FSEvents)
 
@@ -33,10 +33,15 @@ Two panels, table, sorting, selection, navigation, breadcrumbs, hidden files, op
 - [x] queue: uploading / downloading folders, cancelling, manual "Retry from the beginning", conflicts, remote delete with confirmation
 - [x] interface: "Connections" sidebar section, manager, per-protocol form, connection test, password and host key prompts, trusted hosts view
 - [ ] manual walk-through of the interface against a real server (list in [MANUAL_TESTS.md](MANUAL_TESTS.md))
-- [ ] resumable transfers, parallel transfers, opening remote files (download to a temporary file and open), change watcher
-- [ ] ECDSA keys / PEM format and RSA host keys in SFTP (needs another SSH library), `known_hosts` import
+- [x] resuming interrupted single-file transfers on request (size, date and 64 KiB overlap verified), parallel transfers inside folders (1–4), opening remote files (working copy, send back only after confirmation)
+- [x] ECDSA keys and PEM / PKCS#8 in SFTP, `known_hosts` import
+- [ ] change watcher for remote folders; resuming whole folders; RSA host keys in SFTP (needs another SSH library)
+
+## Appearance
+- [x] themes (system, graphite, light, Nord, classic blue), size bars, short animations (respect Reduce motion), speed chart, Dock progress, volume usage bars, server colors
+- [ ] file type colors, list density, custom accent color, gallery view, start screen
 
 ## Later
-- safe synchronization of local folders, archives, operation history
+- (operation history, folder sync, archives, command palette, disk usage map, pause, Put Back and tags are done)
 - consider App Sandbox + security-scoped bookmarks (Mac App Store distribution)
 - localization (en)

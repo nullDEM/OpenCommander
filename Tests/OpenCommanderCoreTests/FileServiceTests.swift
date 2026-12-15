@@ -18,6 +18,18 @@ final class FileServiceTests: TempDirTestCase {
         }
     }
 
+    /// Te same reguły nazw przy zmianie nazwy (wcześniej sprawdzane tylko przy tworzeniu folderu — lukę wykryła mutacja).
+    func testRenameRejectsInvalidNamesAndKeepsTheFile() throws {
+        let f = try makeFile("plik.txt", "treść")
+        for bad in ["", "   ", "a/b", ".", "..", String(repeating: "ż", count: 200)] {
+            XCTAssertThrowsError(try FileService.rename(f, to: bad), "\(bad)") {
+                guard case .invalidName = $0 as? OperationError else { return XCTFail("zły błąd dla „\(bad)”: \($0)") }
+            }
+            XCTAssertEqual(read(f), "treść")
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["plik.txt"])
+    }
+
     func testRename() throws {
         let f = try makeFile("old.txt", "content")
         let new = try FileService.rename(f, to: "nowa nazwa ż.txt")

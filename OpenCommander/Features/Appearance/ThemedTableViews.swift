@@ -1,0 +1,31 @@
+import AppKit
+import OpenCommanderCore
+
+/// Wiersz listy z zaznaczeniem w kolorze motywu; w motywie systemowym rysuje je AppKit.
+final class ThemedRowView: NSTableRowView {
+    var selectionColor: NSColor? { didSet { if selectionColor != oldValue { needsDisplay = true } } }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        guard let selectionColor, selectionHighlightStyle != .none else { super.drawSelection(in: dirtyRect); return }
+        // Nieaktywny panel: przygaszone zaznaczenie, żeby było widać, gdzie trafią klawisze.
+        selectionColor.withAlphaComponent(isEmphasized ? 1 : 0.45).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 10, dy: 0), xRadius: 5, yRadius: 5).fill()
+    }
+}
+
+/// Komórka rozmiaru z paskiem w tle. Pasek rysowany w `draw`, bez dodatkowych widoków — lista ma tysiące wierszy.
+final class SizeBarCellView: NSTableCellView {
+    var fraction: Double = 0 { didSet { if fraction != oldValue { needsDisplay = true } } }
+    var barColor: NSColor = .controlAccentColor { didSet { if barColor != oldValue { needsDisplay = true } } }
+
+    override var backgroundStyle: NSView.BackgroundStyle { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let area = bounds.insetBy(dx: 0, dy: 3)
+        let width = area.width * CGFloat(fraction)
+        guard width >= 2 else { return }   // kreska przy każdym drobnym pliku tylko zaśmieca listę
+        (backgroundStyle == .emphasized ? NSColor.white.withAlphaComponent(0.25) : barColor.withAlphaComponent(0.28)).setFill()
+        NSBezierPath(roundedRect: NSRect(x: area.minX, y: area.minY, width: width, height: area.height), xRadius: 3, yRadius: 3).fill()
+    }
+}

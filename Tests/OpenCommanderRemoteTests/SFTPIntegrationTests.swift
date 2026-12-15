@@ -54,14 +54,16 @@ final class SFTPIntegrationTests: XCTestCase {
     /// Pomijany w zwykłym przebiegu. Hasło testowe: `TestSFTPServer.defaultPassword`; użytkownik: „ola”.
     func testServeForManualUI() async throws {
         guard let secs = ProcessInfo.processInfo.environment["OC_SERVE_SECONDS"].flatMap(Double.init) else { throw XCTSkip("tylko na żądanie") }
-        let demo = root.deletingLastPathComponent().appendingPathComponent("demo")
+        // `OC_SERVE_ROOT`: katalog wskazany przez wołającego (samotest aplikacji dopisuje tam pliki); inaczej katalog tymczasowy testu.
+        let env = ProcessInfo.processInfo.environment
+        let demo = env["OC_SERVE_ROOT"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? root.deletingLastPathComponent().appendingPathComponent("demo")
         try FileManager.default.createDirectory(at: demo.appendingPathComponent("Projekty"), withIntermediateDirectories: true)
         try "treść".write(to: demo.appendingPathComponent("raport #1 (100%).txt"), atomically: true, encoding: .utf8)
         try "x".write(to: demo.appendingPathComponent("zażółć gęślą.txt"), atomically: true, encoding: .utf8)
         try "w środku".write(to: demo.appendingPathComponent("Projekty/notatka.txt"), atomically: true, encoding: .utf8)
         let srv = try await TestSFTPServer.start(root: demo, port: 2222)
         defer { Task { await srv.stop() } }
-        FileManager.default.createFile(atPath: root.deletingLastPathComponent().appendingPathComponent("READY").path, contents: nil)
+        FileManager.default.createFile(atPath: (env["OC_SERVE_ROOT"] != nil ? demo : root.deletingLastPathComponent()).appendingPathComponent(env["OC_SERVE_ROOT"] != nil ? ".READY" : "READY").path, contents: nil)
         try await Task.sleep(nanoseconds: UInt64(secs * 1_000_000_000))
     }
 

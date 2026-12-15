@@ -186,6 +186,34 @@ final class EngineTests: TempDirTestCase {
         XCTAssertEqual(read(f), "A")
     }
 
+    /// Przenoszenie między woluminami (kopia + usunięcie): nieudana kopia do folderu tylko do odczytu zostawia źródło.
+    func testCrossVolumeMoveIntoReadOnlyFolderKeepsSource() async throws {
+        let f = try makeFile("src/a.txt", "A"); let folder = try makeFile("src/f/b.txt", "B").deletingLastPathComponent()
+        let dest = try makeDir("dest")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dest.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dest.path) }
+        let (e, _) = engine(cross: true)
+        let r = await run(FileOperation(kind: .move, sources: [f, folder], destination: dest), e)
+        XCTAssertEqual(r.failures.count, 2)
+        XCTAssertEqual(read(f), "A"); XCTAssertEqual(read(folder.appendingPathComponent("b.txt")), "B")
+    }
+
+    /// Folder z jednym nieczytelnym plikiem: kopia jest niepełna, więc przeniesienie między woluminami nie może usunąć
+    /// źródła (wcześniej `copyfile` pomijał nieudany plik i zgłaszał sukces).
+    func testCrossVolumeMoveOfFolderWithUnreadableFileKeepsEverything() async throws {
+        let folder = try makeFile("src/f/ok.txt", "OK").deletingLastPathComponent()
+        let secret = try makeFile("src/f/tajne.txt", "T")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: secret.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: secret.path) }
+        let dest = try makeDir("dest")
+        let (e, _) = engine(cross: true)
+        let r = await run(FileOperation(kind: .move, sources: [folder], destination: dest), e)
+        XCTAssertEqual(r.failures.count, 1, "niepełna kopia to błąd")
+        XCTAssertTrue(exists(secret), "nieczytelny plik nie może zniknąć")
+        XCTAssertEqual(read(folder.appendingPathComponent("ok.txt")), "OK")
+        XCTAssertEqual(names(dest), [], "bez niepełnej kopii i plików tymczasowych w celu")
+    }
+
     // MARK: przenoszenie
 
     func testMoveSameVolume() async throws {

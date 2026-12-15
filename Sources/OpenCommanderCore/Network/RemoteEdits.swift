@@ -1,0 +1,75 @@
+import Foundation
+
+/// Rozmiar i data modyfikacji — wystarczą, by zauważyć zmianę bez czytania treści pliku.
+public struct FileStamp: Equatable, Sendable {
+    public let size: Int64
+    public let modified: Date?
+    public init(size: Int64, modified: Date?) { self.size = size; self.modified = modified }
+
+    /// Stan pliku lokalnego (czyta tylko atrybuty). Woła się poza głównym wątkiem.
+    public static func of(local url: URL) -> FileStamp? {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = (a[.size] as? NSNumber)?.int64Value else { return nil }
+        return FileStamp(size: size, modified: a[.modificationDate] as? Date)
+    }
+
+    /// Ta sama wersja (daty z dokładnością do sekundy — serwery FTP podają często tylko sekundy).
+    public func sameVersion(as other: FileStamp) -> Bool {
+        guard size == other.size else { return false }
+        switch (modified, other.modified) {
+        case let (a?, b?): return abs(a.timeIntervalSince(b)) < 1
+        default: return true
+        }
+    }
+}
+
+/// Plik z serwera otwarty na tym Macu: pobrana kopia w osobnym folderze i stan obu stron z chwili pobrania
+/// (albo ostatniego wysłania). Nic nie jest wysyłane automatycznie — wysłanie z powrotem wymaga potwierdzenia.
+public struct RemoteOpenedFile: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    /// Adres `ocremote://` pliku na serwerze.
+    public let remote: URL
+    /// Kopia na tym Macu.
+    public let local: URL
+    public var localBaseline: FileStamp
+    /// Stan pliku na serwerze; `nil`, gdy serwer nie podał rozmiaru.
+    public var remoteBaseline: FileStamp?
+
+    public init(id: UUID, remote: URL, local: URL, localBaseline: FileStamp, remoteBaseline: FileStamp?) {
+        self.id = id; self.remote = remote; self.local = local
+        self.localBaseline = localBaseline; self.remoteBaseline = remoteBaseline
+    }
+
+    public var name: String { local.lastPathComponent }
+
+    /// Folder na serwerze, do którego trafia wysyłka z powrotem.
+    public var remoteFolder: URL? {
+        guard let loc = RemoteLocation(url: remote) else { return nil }
+        return RemoteLocation(connectionID: loc.connectionID, path: loc.path.parent).url
+    }
+
+    /// Czy kopia zmieniła się od pobrania / ostatniego wysłania.
+    public func isModifiedLocally(now: FileStamp?) -> Bool {
+        guard let now else { return false }        // kopia zniknęła — nie ma czego wysyłać
+        return !now.sameVersion(as: localBaseline)
+    }
+
+    /// Czy plik na serwerze zmienił się od pobrania (ktoś inny go zapisał albo usunął).
+    public func serverChanged(now: RemoteEntry?) -> Bool {
+        guard let base = remoteBaseline else { return false }
+        guard let now, let size = now.size else { return true }
+        return !FileStamp(size: size, modified: now.modified).sameVersion(as: base)
+    }
+
+    /// Osobny folder dla każdej otwartej kopii (pod tą samą nazwą mogą być pliki z różnych serwerów).
+    public static func folder(for id: UUID, in base: URL) -> URL {
+        base.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
+    /// Folder kopii: Caches aplikacji (system może go oczyścić przy braku miejsca — to kopie robocze, oryginał jest na serwerze).
+    public static var defaultBase: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "org.opencommander.OpenCommander", isDirectory: true)
+            .appendingPathComponent("Otwarte z serwerów", isDirectory: true)
+    }
+}

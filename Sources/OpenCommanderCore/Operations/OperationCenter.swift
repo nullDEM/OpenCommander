@@ -17,10 +17,17 @@ public final class OperationCenter {
         public var progress = OperationProgress(completedItems: 0, totalItems: 0, currentItemName: nil)
         public var report: OperationReport?
         public var cancelRequested = false
+        /// Wstrzymane przez użytkownika (tylko lokalne kopiowanie i przenoszenie).
+        public var isPaused = false
+        /// Czy to zadanie da się wstrzymać: lokalne kopiowanie/przenoszenie (serwery — nie).
+        public var canPause: Bool { (operation.kind == .copy || operation.kind == .move) && !operation.involvesRemote }
         public var startedAt: Date?
         public var finishedAt: Date?
         /// Wygładzona prędkość kopiowania (B/s); `nil`, dopóki nie ma wiarygodnej próbki.
         public var bytesPerSecond: Double?
+        /// Ostatnie próbki prędkości (B/s, ok. co pół sekundy) do wykresu; najstarsze odpadają.
+        public internal(set) var speedSamples: [Double] = []
+        public static let maxSpeedSamples = 60
         var lastSampleAt: Date?
         var lastSampleBytes: Int64 = 0
 
@@ -44,6 +51,7 @@ public final class OperationCenter {
     @ObservationIgnored private var runningTask: Task<Void, Never>?
     @ObservationIgnored private var runningJobID: UUID?
     @ObservationIgnored private var conflictContinuation: CheckedContinuation<ConflictDecision, Never>?
+    @ObservationIgnored private var gates: [UUID: PauseGate] = [:]
 
     public init(trasher: any Trashing = SystemTrasher(), journal: TempJournal? = nil, remote: (any RemoteOperationHandling)? = nil) {
         self.engine = FileOperationEngine(trasher: trasher, journal: journal, remote: remote)
@@ -55,6 +63,11 @@ public final class OperationCenter {
 
     public var hasActiveJobs: Bool { jobs.contains { !$0.state.isFinished } }
 
+    /// Postęp trwającego zadania w pełnych procentach (ikona w Docku); `nil`, gdy nic nie działa.
+    public var activePercent: Int? {
+        jobs.first { $0.state == .running || $0.state == .awaitingDecision }.map { Int($0.progress.fraction * 100) }
+    }
+
     public func enqueue(_ operation: FileOperation) {
         var job = Job(id: operation.id, operation: operation)
         job.progress.totalItems = operation.sources.count
@@ -62,8 +75,31 @@ public final class OperationCenter {
         startNextIfIdle()
     }
 
+    /// Wstrzymuje zadanie (oczekujące w kolejce też — nie wystartuje, dopóki nie zostanie wznowione).
+    public func pause(_ jobID: UUID) {
+        guard let idx = jobs.firstIndex(where: { $0.id == jobID }), jobs[idx].canPause, !jobs[idx].state.isFinished else { return }
+        jobs[idx].isPaused = true
+        gate(jobID).pause()
+    }
+
+    public func resume(_ jobID: UUID) {
+        guard let idx = jobs.firstIndex(where: { $0.id == jobID }) else { return }
+        jobs[idx].isPaused = false
+        jobs[idx].lastSampleAt = nil      // czas wstrzymania nie zaniża prędkości
+        jobs[idx].bytesPerSecond = nil
+        gate(jobID).resume()
+        startNextIfIdle()
+    }
+
+    private func gate(_ id: UUID) -> PauseGate {
+        if let g = gates[id] { return g }
+        let g = PauseGate(); gates[id] = g; return g
+    }
+
     public func cancel(_ jobID: UUID) {
         guard let idx = jobs.firstIndex(where: { $0.id == jobID }) else { return }
+        jobs[idx].isPaused = false
+        gates[jobID]?.resume()
         switch jobs[idx].state {
         case .queued:
             jobs[idx].state = .cancelled
@@ -93,15 +129,19 @@ public final class OperationCenter {
         cont.resume(returning: decision)
     }
 
-    /// Ręczne ponowienie nieudanych elementów zadania — **od początku** (bez wznawiania): każdy ponawiany element
-    /// jest przesyłany lub usuwany od nowa. Zadanie wraca do kolejki jako nowe.
+    /// Ręczne ponowienie nieudanych elementów zadania. Domyślnie **od początku**; z `resume: true` przerwane transfery
+    /// z serwerem są wznawiane (po weryfikacji rozmiaru, daty i zakładki), a pozostałe elementy idą od początku.
+    /// Zadanie wraca do kolejki jako nowe. Nic nie jest ponawiane automatycznie.
     @discardableResult
-    public func retryFailed(_ jobID: UUID) -> Bool {
+    public func retryFailed(_ jobID: UUID, resume: Bool = false) -> Bool {
         guard let job = jobs.first(where: { $0.id == jobID }), job.state.isFinished,
               let report = job.report else { return false }
         let failed = report.failures.map(\.0)
         guard !failed.isEmpty else { return false }
-        enqueue(FileOperation(kind: job.operation.kind, sources: failed, destination: job.operation.destination))
+        var retry = FileOperation(kind: job.operation.kind, sources: failed, destination: job.operation.destination,
+                                  conflictPolicy: job.operation.conflictPolicy, resume: resume)
+        retry.label = job.operation.label
+        enqueue(retry)
         return true
     }
 
@@ -117,13 +157,14 @@ public final class OperationCenter {
     // MARK: - Wewnętrzne
 
     private func startNextIfIdle() {
-        guard runningTask == nil, let idx = jobs.firstIndex(where: { $0.state == .queued }) else { return }
+        guard runningTask == nil, let idx = jobs.firstIndex(where: { $0.state == .queued && !$0.isPaused }) else { return }
         let job = jobs[idx]
         jobs[idx].state = .running
         jobs[idx].startedAt = Date()
         runningJobID = job.id
         let engine = self.engine
         let jobID = job.id, operation = job.operation   // do domknięć trafiają tylko wartości, nie cały `Job`
+        let pause = job.canPause ? gate(jobID) : nil
         runningTask = Task { [weak self] in
             let report = await engine.run(
                 operation,
@@ -133,7 +174,8 @@ public final class OperationCenter {
                 },
                 progress: { [weak self] p in
                     Task { @MainActor in self?.updateProgress(jobID, p) }
-                }
+                },
+                pause: pause
             )
             self?.finish(jobID, report)
         }
@@ -162,7 +204,12 @@ public final class OperationCenter {
         if dt >= 0.5 {
             let instant = Double(p.bytesDone - jobs[idx].lastSampleBytes) / dt
             let old = jobs[idx].bytesPerSecond
-            jobs[idx].bytesPerSecond = old.map { 0.6 * $0 + 0.4 * instant } ?? instant
+            let speed = old.map { 0.6 * $0 + 0.4 * instant } ?? instant
+            jobs[idx].bytesPerSecond = speed
+            if p.bytesDone > 0 {
+                jobs[idx].speedSamples.append(max(0, speed))
+                if jobs[idx].speedSamples.count > Job.maxSpeedSamples { jobs[idx].speedSamples.removeFirst() }
+            }
             jobs[idx].lastSampleAt = now
             jobs[idx].lastSampleBytes = p.bytesDone
         }
@@ -172,6 +219,8 @@ public final class OperationCenter {
         guard let idx = jobs.firstIndex(where: { $0.id == id }) else { return }
         jobs[idx].report = report
         jobs[idx].finishedAt = Date()
+        jobs[idx].isPaused = false
+        gates[id] = nil
         let handled = report.results.filter { $0.outcome != .cancelled }.count
         jobs[idx].progress.completedItems = handled
         jobs[idx].progress.currentItemName = nil

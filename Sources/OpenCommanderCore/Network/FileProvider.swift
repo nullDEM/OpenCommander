@@ -11,8 +11,13 @@ public struct ProviderCapabilities: Equatable, Sendable {
     /// Przeniesienie w obrębie serwera (nie między serwerami i nie między lokalnym a zdalnym).
     public var move = true
     public var delete = true
-    /// Wznawianie przerwanych transferów — **w tej wersji żaden provider tego nie deklaruje**.
+    /// Wznawianie przerwanych **pobrań**: `download(_:appendingTo:from:)` i `read(_:offset:length:)`.
+    /// Wznowienie jest zawsze jawną decyzją użytkownika i poprzedza je weryfikacja (patrz `RemoteTransferEngine`).
     public var resume = false
+    /// Wznawianie przerwanych **wysyłek** (dopisywanie do pliku tymczasowego na serwerze): `upload(from:appendingTo:from:)`.
+    public var resumeUpload = false
+    /// Jedno połączenie obsługuje wiele równoczesnych transferów (HTTP). Inaczej równoległość wymaga osobnych połączeń.
+    public var concurrentTransfers = false
     public var setMetadata = false
     /// Listowanie zwraca ustrukturyzowane, pewne metadane (FTP: MLSD; LIST jest tylko heurystyką).
     public var reliableMetadata = true
@@ -63,4 +68,25 @@ public protocol FileProvider: Sendable {
     func rename(_ from: RemotePath, to: RemotePath) async throws
     /// Usuwa pojedynczy plik albo PUSTY katalog. Rekurencja jest po stronie wołającego (listowanie + usuwanie).
     func delete(_ path: RemotePath, isDirectory: Bool) async throws
+
+    /// Dopisuje do ISTNIEJĄCEGO pliku lokalnego dane z serwera od bajtu `offset` (wznowienie pobrania).
+    /// `progress` dostaje liczbę bajtów całego pliku (łącznie z już pobranymi). Tylko gdy `capabilities.resume`.
+    func download(_ path: RemotePath, appendingTo localFile: URL, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws
+    /// Odczytuje fragment pliku z serwera (weryfikacja zakładki przed wznowieniem). Tylko gdy `capabilities.resume`.
+    func read(_ path: RemotePath, offset: Int64, length: Int) async throws -> Data
+    /// Dopisuje do ISTNIEJĄCEGO pliku na serwerze dane z pliku lokalnego od bajtu `offset` (wznowienie wysyłki).
+    /// Tylko gdy `capabilities.resumeUpload`.
+    func upload(from localFile: URL, appendingTo path: RemotePath, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws
+}
+
+public extension FileProvider {
+    func download(_ path: RemotePath, appendingTo localFile: URL, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        throw NetworkError.unsupported("wznawianie pobierania")
+    }
+    func read(_ path: RemotePath, offset: Int64, length: Int) async throws -> Data {
+        throw NetworkError.unsupported("odczyt fragmentu pliku")
+    }
+    func upload(from localFile: URL, appendingTo path: RemotePath, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        throw NetworkError.unsupported("wznawianie wysyłania")
+    }
 }

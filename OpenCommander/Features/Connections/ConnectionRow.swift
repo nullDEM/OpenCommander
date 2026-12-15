@@ -9,7 +9,7 @@ struct ConnectionRow: View {
     var body: some View {
         let st = state.connections.state(profile.id)
         HStack(spacing: 8) {
-            Image(systemName: ConnectionIcons.symbol(profile)).frame(width: 20)
+            Image(systemName: ConnectionIcons.symbol(profile)).foregroundStyle(profile.color.style).frame(width: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(profile.name).lineLimit(1)
                 Text("\(profile.proto.title) · \(profile.displayAddress)").font(.caption).foregroundStyle(.secondary).lineLimit(1)

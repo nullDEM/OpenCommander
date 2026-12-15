@@ -97,3 +97,43 @@ Use a server you do not use for anything important (for example `OC_SERVE_SECOND
 - [ ] Disconnecting the server (switching it off, Wi-Fi) during a transfer: the operation ends with an error and a "Ponów nieudane od początku" (retry failed from the beginning) button; after the server is back, retrying works and the next action reconnects.
 - [ ] The context menu of a remote item has no "Pokaż w Finderze", Quick Look or favorites; Space does nothing; double-clicking a file explains that it has to be copied.
 - [ ] Deleting a profile: a question whether to delete the secrets from the Keychain; after "only the profile" the password stays in the Keychain (Keychain Access → items of the service `org.opencommander.OpenCommander.connections`).
+
+## Features from Strata Files (path, palette, sizes, archives, sync, Trash, tags)
+- [ ] **⌘L** or double-click on the path: the field shows the current path; typing gives folder suggestions; ↓ / Tab / Return / Esc behave as described; a wrong path beeps and stays red.
+- [ ] **⌘K**: the palette finds commands and folders by a few letters; disabled commands are dimmed; Return runs, Esc closes.
+- [ ] **Widok → Rozmiary folderów na żywo** (View → live folder sizes): folder sizes appear in the Size column after a moment; sorting by size includes folders; switching it off clears them; a server panel never measures.
+- [ ] **⌥⌘U** disk usage map: clicking a folder goes deeper, "W górę" (up) goes back; the largest-files list reveals a file in the panel.
+- [ ] Conflict between two text files: both previews are shown and the diff lists changed lines; images show thumbnails.
+- [ ] Copying a large folder: the pause button stops progress (also in the middle of a big file), resume continues; cancel while paused leaves the source intact.
+- [ ] ⇧⌘K → sync: the plan shows → / ← / Trash / skipped; mirror mode sends extra items to the Trash, never deletes.
+- [ ] Double-click a ZIP: contents are listed; "Rozpakuj tutaj" (extract here) creates a new item with a free name; context menu "Spakuj do ZIP" (compress) creates `name.zip` / `Archiwum.zip`.
+- [ ] Sidebar **Kosz** (Trash): an item trashed in OpenCommander can be put back; if the name is taken, nothing is overwritten (needs Full Disk Access to list the Trash).
+- [ ] Context menu **Tagi**: a colored dot appears in the list and in Finder; `tag:` in the filter shows tagged items.
+
+## List / icon view, preview, history, search, Terminal, function keys
+- [ ] ⌘2 shows thumbnails in the active panel (photos, PDF); click, ⌘-click, ⇧-click, arrows, Return, Space and the context menu work; ⌘1 goes back; the choice survives a restart.
+- [ ] F3: the preview pane follows the selection — code is colored, Markdown formatted, photos and PDF shown; F3 again closes it.
+- [ ] F4 opens a text file in the default text editor; F7 asks for a new folder name; F8 asks before moving to the Trash (need fn on many Mac keyboards).
+- [ ] Filter bar → the document icon searches file contents through Spotlight (only indexed volumes); the sliders menu filters by kind, date and size.
+- [ ] ⌘Y lists recent operations with their result; "Show source / target" opens the folder; clearing removes only the history.
+- [ ] ⌥⌘T opens the chosen terminal in the folder; "Copy path as" puts the expected text on the clipboard.
+
+## Files from servers, parallel transfers, resume, keys (on your own test server)
+Checked automatically only against the in-process SFTP test server (UI self-test) and the protocol tests; these need a real server.
+- [ ] Double-click a file on a server: it downloads and opens; after saving, the bar shows "Zmieniono kopię"; **Wyślij na serwer…** names the server and path; the server file changes only after confirming.
+- [ ] Change the file on the server in the meantime: sending back warns that the server copy changed; Cancel leaves it untouched.
+- [ ] Closing a copy with unsent changes asks first; a closed copy goes to the Trash.
+- [ ] Download a folder with many files with *Równoległe transfery* = 3: the server sees up to 3 sessions during the transfer and none after it; with 1 the files go one by one.
+- [ ] Unplug the network (or stop the server) in the middle of a large file: the job reports an interruption and offers **Wznów przerwane**; after reconnecting it continues from where it stopped and the result matches the source (compare a checksum by hand).
+- [ ] Change the source file before resuming: the transfer starts over instead of continuing.
+- [ ] Cancel a transfer: no **Wznów przerwane**, no `.opencommander-tmp-*` left on the server or locally.
+- [ ] Log in with an ECDSA key (`ssh-keygen -t ecdsa -b 256/384/521`); an encrypted OpenSSH ECDSA key is refused with a hint.
+- [ ] *Importuj zaufanie z known_hosts…* on a copy of your `known_hosts`: hashed lines are listed as skipped; after importing, the first connection to that host does not ask about the key.
+
+## Appearance: themes, size bars, server colors, Dock
+- [ ] Widok → Motyw: each theme changes panels, sidebar, toolbar, sheets and menus; "Systemowy" returns to the macOS look; the choice survives a restart.
+- [ ] Size bars follow the largest visible item; Widok → Paski rozmiaru turns them off.
+- [ ] A long copy shows the speed chart and progress on the Dock icon; the icon returns to normal afterwards.
+- [ ] Volumes show used space; below 10% free the bar is orange with "Mało miejsca", below 5% red.
+- [ ] Each connection has its color in the sidebar, panel header and tab; it can be changed in the connection form.
+- [ ] With System Settings → Accessibility → Reduce motion on, panels and bars appear without animation.

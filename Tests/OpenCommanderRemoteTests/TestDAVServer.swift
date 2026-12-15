@@ -18,6 +18,8 @@ final class TestDAVServer: @unchecked Sendable {
     var dropPutAfterBytes: Int?
     /// GET: zadeklaruj pełny Content-Length, ale wyślij tylko połowę i zamknij połączenie.
     var truncateGet = false
+    /// Obsługa nagłówka `Range` (206); gdy `false`, serwer go ignoruje i zwraca cały plik (200).
+    var supportsRange = true
 
     private let lock = NSLock()
     private var _requests: [Recorded] = []
@@ -131,6 +133,16 @@ final class TestDAVServer: @unchecked Sendable {
             send(conn, status: 207, headers: ["Content-Type": "application/xml; charset=utf-8"], body: Data(xml.utf8))
         case "GET":
             guard exists, !isDir.boolValue, let data = try? Data(contentsOf: fs) else { send(conn, status: 404); return }
+            if supportsRange, let range = req.headers["range"], range.hasPrefix("bytes=") {
+                let parts = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+                guard let a = parts.first.flatMap({ Int($0) }), a < data.count else { send(conn, status: 416); return }
+                let b = parts.count > 1 ? (Int(parts[1]) ?? data.count - 1) : data.count - 1
+                let end = min(b, data.count - 1)
+                let slice = data[a...end]
+                if truncateGet { send(conn, status: 206, headers: ["Content-Range": "bytes \(a)-\(end)/\(data.count)"], body: slice.prefix(slice.count / 2), declaredLength: slice.count); return }
+                send(conn, status: 206, headers: ["Content-Range": "bytes \(a)-\(end)/\(data.count)"], body: Data(slice))
+                return
+            }
             if truncateGet { send(conn, status: 200, body: data.prefix(data.count / 2), declaredLength: data.count) }
             else { send(conn, status: 200, body: data) }
         case "PUT":

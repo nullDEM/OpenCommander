@@ -9,6 +9,7 @@ struct PanelView: View {
     let state: AppState
     var focus: FocusState<PanelSide?>.Binding
 
+    @Environment(\.theme) private var theme
     @State private var showFilter = false
     @AppStorage(FileListSetting.key) private var fastFileList = true
     @FocusState private var filterFocused: Bool
@@ -17,10 +18,12 @@ struct PanelView: View {
 
     /// Szybka lista (`NSTableView`) na macOS 15+, chyba że wyłączona w menu Widok; inaczej tabela SwiftUI.
     @ViewBuilder private var fileList: some View {
-        if #available(macOS 15.0, *), fastFileList {
-            FastPanelTable(panel: panel, state: state, focus: focus)
+        if state.isIconView(panel.side) {
+            PanelIconGrid(panel: panel, state: state, focus: focus).transition(.opacity)
+        } else if #available(macOS 15.0, *), fastFileList {
+            FastPanelTable(panel: panel, state: state, focus: focus).transition(.opacity)
         } else {
-            PanelTable(panel: panel, state: state, focus: focus)
+            PanelTable(panel: panel, state: state, focus: focus).transition(.opacity)
         }
     }
 
@@ -29,25 +32,32 @@ struct PanelView: View {
             if tabs.tabs.count > 1 { TabBar(tabs: tabs, state: state); Divider() }
             // Animacja tylko tam, gdzie zmienia się wygląd aktywności — nie obejmuje tabeli z listą plików.
             PanelHeader(panel: panel, state: state, isActive: isActive)
-                .animation(.easeInOut(duration: 0.12), value: isActive)
+                .animation(Motion.quick, value: isActive)
+                .zIndex(1)   // lista podpowiedzi ścieżki wystaje nad tabelę
             Divider()
-            if showFilter || panel.isFiltering {
+            if showFilter || panel.isNarrowed {
                 PanelFilterBar(panel: panel, showFilter: $showFilter, isFieldFocused: $filterFocused, panelFocus: focus)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
             if let error = panel.loadError { PanelErrorBanner(error: error) { panel.reload() } }
-            fileList
+            // Kontener zajmuje stałe miejsce; w nim lista i ikony przenikają się, zamiast układać się jedno pod drugim.
+            ZStack { fileList }
+                .clipped()
             PanelStatusBar(panel: panel)
         }
-        .background(.background)
+        .animation(Motion.standard, value: showFilter || panel.isNarrowed)
+        .animation(Motion.quick, value: state.isIconView(panel.side))
+        .panelBackground()
         // Wyraźny wskaźnik aktywnego panelu: pas w kolorze akcentu nad nagłówkiem.
         .overlay(alignment: .top) {
-            Rectangle().fill(isActive ? Color.accentColor : Color.clear).frame(height: 3)
-                .animation(.easeInOut(duration: 0.12), value: isActive)
+            Rectangle().fill(isActive ? theme.accent : Color.clear).frame(height: 3)
+                .animation(Motion.quick, value: isActive)
         }
         .simultaneousGesture(TapGesture().onEnded { state.active = panel.side })
         .accessibilityElement(children: .contain)
         .accessibilityLabel(panel.side == .left ? "Panel lewy" : "Panel prawy")
         .accessibilityValue(isActive ? "aktywny" : "")
+        .onChange(of: state.liveFolderSizes, initial: true) { _, on in panel.liveFolderSizes = on }
         .onChange(of: state.filterFocusToken) { _, _ in
             guard isActive else { return }
             showFilter = true

@@ -1,0 +1,332 @@
+[
+  {
+    "id": "copy-folder-into-itself",
+    "rule": "Copying or moving a folder into itself or a descendant (also through a symlink) is refused before anything changes.",
+    "file": "Sources/OpenCommanderCore/Operations/FileOperationEngine.swift",
+    "find": "if isRealDirectory && Self.isInside(destReal, of: srcReal) { return .failed(.copyIntoItself(name)) }",
+    "replace": "if false && isRealDirectory && Self.isInside(destReal, of: srcReal) { return .failed(.copyIntoItself(name)) }",
+    "tests": "EngineTests/(testCopyFolderIntoItselfAndDescendantRefused|testCopyIntoDescendantViaSymlinkRefused)",
+    "covers": [
+      "FileOperationEngine.transfer"
+    ]
+  },
+  {
+    "id": "conflict-is-asked",
+    "rule": "An existing item is never replaced by default: a name conflict goes to the user (skip / keep both / replace).",
+    "file": "Sources/OpenCommanderCore/Operations/FileOperationEngine.swift",
+    "find": "        if Self.exists(finalTarget) {\n            let resolution: ConflictResolution",
+    "replace": "        if false && Self.exists(finalTarget) {\n            let resolution: ConflictResolution",
+    "tests": "EngineTests/(testConflictSkipKeepsExisting|testConflictKeepBoth|testConflictReplaceSendsOldToTrash)",
+    "covers": [
+      "FileOperationEngine.transfer"
+    ]
+  },
+  {
+    "id": "replace-goes-to-trash",
+    "rule": "Replace moves the old item to the Trash (through the injected Trashing), never deletes it.",
+    "file": "Sources/OpenCommanderCore/Operations/FileOperationEngine.swift",
+    "find": "do { try await trasher.trash(finalTarget) } catch {",
+    "replace": "do { try fm.removeItem(at: finalTarget) } catch {",
+    "tests": "EngineTests/(testConflictReplaceSendsOldToTrash|testReplaceAbortsWhenTrashFails)",
+    "covers": [
+      "FileOperationEngine.transfer"
+    ]
+  },
+  {
+    "id": "failed-move-keeps-source",
+    "rule": "A failed copy never removes the source of a move; only our own temporary copy is cleaned up.",
+    "file": "Sources/OpenCommanderCore/Operations/FileOperationEngine.swift",
+    "find": "            if !renameBased { try? fm.removeItem(at: tmp) }\n",
+    "replace": "            if !renameBased { try? fm.removeItem(at: tmp); if kind == .move { try? fm.removeItem(at: source) } }\n",
+    "tests": "EngineTests/(testSourceSurvivesFailedCopyAndMove|testDestinationReadOnlyDoesNotLoseSource|testCrossVolumeMoveIntoReadOnlyFolderKeepsSource|testCrossVolumeMoveOfFolderWithUnreadableFileKeepsEverything)",
+    "covers": [
+      "FileOperationEngine.transfer"
+    ]
+  },
+  {
+    "id": "rename-never-overwrites",
+    "rule": "SafeRename refuses an existing target in the same kernel step (RENAME_EXCL), so nothing that appeared after a check is replaced.",
+    "file": "Sources/OpenCommanderCore/FileSystem/SafeRename.swift",
+    "find": "return renamex_np(src, dst, UInt32(RENAME_EXCL))",
+    "replace": "return renamex_np(src, dst, 0)",
+    "tests": "SafeRenameTests",
+    "covers": [
+      "SafeRename.move"
+    ]
+  },
+  {
+    "id": "rename-validates-name",
+    "rule": "Rename refuses empty names, '/', '.', '..' and names over 255 bytes before touching the disk.",
+    "file": "Sources/OpenCommanderCore/FileSystem/FileService.swift",
+    "find": "    public static func rename(_ url: URL, to newName: String, journal: TempJournal? = nil) throws -> URL {\n        try validate(name: newName)",
+    "replace": "    public static func rename(_ url: URL, to newName: String, journal: TempJournal? = nil) throws -> URL {\n        try? validate(name: newName)",
+    "tests": "FileServiceTests/(testInvalidNames|testRenameRejectsInvalidNamesAndKeepsTheFile)",
+    "covers": [
+      "FileService.rename"
+    ]
+  },
+  {
+    "id": "copy-keeps-links-as-links",
+    "rule": "Copying never follows a symbolic link: the link itself is copied.",
+    "file": "Sources/OpenCommanderCore/Operations/FileCopier.swift",
+    "find": "| COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW_SRC | COPYFILE_EXCL",
+    "replace": "| COPYFILE_RECURSIVE | COPYFILE_EXCL",
+    "tests": "EngineTests/(testCopyPreservesSymlinkAsLink|testCopyBrokenSymlinkWorks)",
+    "covers": [
+      "FileCopier.copy"
+    ]
+  },
+  {
+    "id": "incomplete-copy-is-an-error",
+    "rule": "Any file copyfile cannot copy (e.g. unreadable) makes the whole copy fail, so a move between volumes never deletes a source whose copy is incomplete.",
+    "file": "Sources/OpenCommanderCore/Operations/FileCopier.swift",
+    "find": "if what == Int32(COPYFILE_RECURSE_ERROR) || stage == Int32(COPYFILE_ERR) {",
+    "replace": "if what == Int32(COPYFILE_RECURSE_ERROR) {",
+    "tests": "EngineTests/testCrossVolumeMoveOfFolderWithUnreadableFileKeepsEverything",
+    "covers": [
+      "FileCopier.copy"
+    ]
+  },
+  {
+    "id": "journal-touches-only-own-files",
+    "rule": "Crash recovery touches only files with the .opencommander-tmp- prefix.",
+    "file": "Sources/OpenCommanderCore/Persistence/TempJournal.swift",
+    "find": "guard tmp.lastPathComponent.hasPrefix(Self.tempPrefix),",
+    "replace": "guard true,",
+    "tests": "JournalAndBreadcrumbTests/testSweepRemovesLeftoverCopyButNotForeignFiles",
+    "covers": [
+      "TempJournal.sweep"
+    ]
+  },
+  {
+    "id": "remote-delete-does-not-follow-links",
+    "rule": "A remote symlink to a folder is deleted as a link; its target is never entered.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "if entry.isDirectory && entry.kind != .symlink {",
+    "replace": "if entry.isDirectory || entry.kind == .symlink {",
+    "tests": "RemoteTransferTests/testDeleteNeverFollowsSymlinks",
+    "covers": [
+      "RemoteTransferEngine.deleteItem"
+    ]
+  },
+  {
+    "id": "remote-delete-depth-first",
+    "rule": "A remote folder is deleted depth first: its children before the folder itself.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "if e.kind == .directory { try await deleteTree(child, provider: provider, depth: depth + 1) }",
+    "replace": "if false { try await deleteTree(child, provider: provider, depth: depth + 1) }",
+    "tests": "RemoteTransferTests/testRemoteDeleteRemovesTreeDepthFirstAndMissingIsSkipped",
+    "covers": [
+      "RemoteTransferEngine.deleteTree"
+    ]
+  },
+  {
+    "id": "remote-replace-keeps-old-until-swap",
+    "rule": "Replacing a file on a server first renames the old one to a backup; it is deleted only after the new one is in place.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "try await provider.rename(remote, to: bak)",
+    "replace": "try await provider.delete(remote, isDirectory: false)",
+    "tests": "RemoteTransferTests/(testReplaceWithFailingFinalRenameKeepsOldRemoteFile|testReplaceWhenRenameAndRestoreBothFailKeepsBothVersionsOnServer)",
+    "covers": [
+      "RemoteTransferEngine.uploadFile"
+    ]
+  },
+  {
+    "id": "download-replace-goes-to-trash",
+    "rule": "A download that replaces a local item moves the old one to the Trash.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "do { try await trasher.trash(finalTarget) } catch {",
+    "replace": "do { try FileManager.default.removeItem(at: finalTarget) } catch {",
+    "tests": "RemoteTransferTests/testDownloadConflictSkipKeepBothReplace",
+    "covers": [
+      "RemoteTransferEngine.downloadItem"
+    ]
+  },
+  {
+    "id": "download-blocks-traversal-names",
+    "rule": "Names from a server cannot leave the download folder ('..', '/', NUL).",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "guard let target = LocalMapping.url(for: e.name, in: localDir) else {",
+    "replace": "guard let target = Optional(localDir.appendingPathComponent(e.name)) else {",
+    "tests": "RemoteTransferTests/(testMaliciousNamesFromServerAreBlockedDuringDownload|testTraversalNameNeverDeletesAFileOutsideTheDownload|testTraversalFolderNameIsNotCreatedOutsideTheDownload)",
+    "covers": [
+      "RemoteTransferEngine.collectDownloads"
+    ]
+  },
+  {
+    "id": "eject-only-ejectable",
+    "rule": "Only volumes marked canEject are ever ejected.",
+    "file": "Sources/OpenCommanderCore/FileSystem/VolumeEjector.swift",
+    "find": "guard volume.canEject else {",
+    "replace": "guard true else {",
+    "tests": "EjectPolicyTests",
+    "covers": [
+      "VolumeEjector.eject"
+    ]
+  },
+  {
+    "id": "watch-before-read",
+    "rule": "A folder is watched before it is read, so a change made while it is listed is not lost.",
+    "file": "Sources/OpenCommanderCore/Models/PanelState.swift",
+    "find": "        if target.isFileURL { watchIfNeeded(target) }\n",
+    "replace": "\n",
+    "tests": "WatchBeforeReadTests",
+    "covers": []
+  },
+  {
+    "id": "bulk-listing-hidden-flag",
+    "rule": "The bulk (getattrlistbulk) listing marks items hidden exactly like FileManager (UF_HIDDEN or a leading dot).",
+    "file": "Sources/OpenCommanderCore/FileSystem/BulkDirectoryReader.swift",
+    "find": "let hidden = flags & UInt32(UF_HIDDEN) != 0 || name.hasPrefix(\".\")",
+    "replace": "let hidden = name.hasPrefix(\".\")",
+    "tests": "BulkDirectoryReaderTests",
+    "covers": []
+  },
+  {
+    "id": "drop-skips-own-folder",
+    "rule": "Dropping items onto the folder they are already in does nothing.",
+    "file": "Sources/OpenCommanderCore/Operations/DropPlanner.swift",
+    "find": "return u.deletingLastPathComponent().path != dest && u.path != dest",
+    "replace": "return true",
+    "tests": "DropPlannerTests",
+    "covers": []
+  },
+  {
+    "id": "archive-extract-never-overwrites",
+    "rule": "Extracting or compressing never overwrites: the result gets a free name (\"name 2\").",
+    "file": "Sources/OpenCommanderCore/Features/ArchiveTool.swift",
+    "find": "if (try? FileManager.default.attributesOfItem(atPath: target.path)) != nil { continue }",
+    "replace": "if (try? FileManager.default.attributesOfItem(atPath: target.path)) != nil { try? FileManager.default.removeItem(at: target) }",
+    "tests": "ArchiveToolTests/testCompressThenExtractRoundTripWithoutOverwriting",
+    "covers": [
+      "ArchiveTool.moveToFreeName",
+      "ArchiveTool.extract",
+      "ArchiveTool.compress"
+    ]
+  },
+  {
+    "id": "archive-blocks-traversal",
+    "rule": "Archive entries with '..' or absolute paths cannot write outside the target (bsdtar without -P).",
+    "file": "Sources/OpenCommanderCore/Features/ArchiveTool.swift",
+    "find": "[\"-xf\", archive.path, \"-C\", tmp.path]",
+    "replace": "[\"-xPf\", archive.path, \"-C\", tmp.path]",
+    "tests": "ArchiveToolTests/testTraversalEntriesNeverLeaveTheTarget",
+    "covers": [
+      "ArchiveTool.run"
+    ]
+  },
+  {
+    "id": "put-back-never-overwrites",
+    "rule": "Put Back refuses when something already took the original name; nothing is overwritten.",
+    "file": "Sources/OpenCommanderCore/Features/PutBack.swift",
+    "find": "            try SafeRename.move(trashed, to: original)",
+    "replace": "            try? FileManager.default.removeItem(at: original); try SafeRename.move(trashed, to: original)",
+    "tests": "TrashAndPutBackTests/testPutBackRestoresAndNeverOverwrites",
+    "covers": [
+      "PutBack.run"
+    ]
+  },
+  {
+    "id": "sync-keeps-newer-target",
+    "rule": "One-way sync never replaces a newer file on the target side; it is shown as a conflict.",
+    "file": "Sources/OpenCommanderCore/Features/FolderSync.swift",
+    "find": "if newer == .left { plan.toRight.append(path) }",
+    "replace": "if true { plan.toRight.append(path) }",
+    "tests": "FolderSyncPlanTests",
+    "covers": []
+  },
+  {
+    "id": "sync-refuses-truncated",
+    "rule": "Sync refuses to plan from a truncated comparison.",
+    "file": "Sources/OpenCommanderCore/Features/FolderSync.swift",
+    "find": "guard !diff.truncated else { throw Refusal.truncated }",
+    "replace": "guard !diff.truncated || true else { throw Refusal.truncated }",
+    "tests": "FolderSyncPlanTests",
+    "covers": []
+  },
+  {
+    "id": "pause-holds-the-job",
+    "rule": "A paused operation does not start its next item until resumed.",
+    "file": "Sources/OpenCommanderCore/Operations/PauseGate.swift",
+    "find": "public func pause() { lock.withLock { paused = true } }",
+    "replace": "public func pause() { lock.withLock { paused = false } }",
+    "tests": "PauseAndPolicyTests/(testPausedJobWaitsAndResumes|testCenterPauseAndResume)",
+    "covers": []
+  },
+  {
+    "id": "spotlight-escapes-quotes",
+    "rule": "Text typed into content search cannot end the Spotlight literal and add its own conditions.",
+    "file": "Sources/OpenCommanderCore/Features/SpotlightSearch.swift",
+    "find": "case \"\\\\\", \"\\\"\", \"*\", \"?\", \"'\": out.append(\"\\\\\"); out.append(ch)",
+    "replace": "case \"\\\\\", \"*\", \"?\", \"'\": out.append(\"\\\\\"); out.append(ch)",
+    "tests": "SpotlightQueryTests",
+    "covers": []
+  },
+  {
+    "id": "resume-only-when-asked",
+    "rule": "A partial download is resumed only when the user explicitly asks (\"Resume interrupted\"); otherwise it is cleaned up and the file starts over.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "if ctx.resume, ownTemp, provider.capabilities.resume,",
+    "replace": "if true, ownTemp, provider.capabilities.resume,",
+    "tests": "ResumeAndParallelTests/testWithoutResumeTheLeftoverIsRemovedAndTheFileStartsOver",
+    "covers": [
+      "RemoteTransferEngine.downloadItem"
+    ]
+  },
+  {
+    "id": "resume-checks-overlap",
+    "rule": "Before resuming, the last bytes (up to 64 KiB) of the partial copy must match the source; otherwise the file starts over.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "return theirs.count == length && theirs == ours",
+    "replace": "return true",
+    "tests": "ResumeAndParallelTests/(testCorruptedPartialIsNotResumed|testTamperedServerPartIsNotResumedAndIsCleanedUp)",
+    "covers": [
+      "RemoteTransferEngine.uploadFile"
+    ]
+  },
+  {
+    "id": "resume-checks-source-date",
+    "rule": "A partial copy is not resumed when the source changed since the interruption (size or modification date).",
+    "file": "Sources/OpenCommanderCore/Operations/PartialTransfers.swift",
+    "find": "case let (a?, b?): return abs(a - b.timeIntervalSinceReferenceDate) < 0.001",
+    "replace": "case (_?, _?): return true",
+    "tests": "ResumeAndParallelTests/(testChangedSourceOnServerIsNotResumed|testChangedLocalSourceIsNotResumed)",
+    "covers": []
+  },
+  {
+    "id": "partial-only-after-interruption",
+    "rule": "A partial download is kept only after a lost connection or timeout, never after a data error or cancellation.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "if !isDirectory, let partials, provider.capabilities.resume, Self.isInterruption(error),",
+    "replace": "if !isDirectory, let partials, provider.capabilities.resume,",
+    "tests": "ResumeAndParallelTests/testDataErrorKeepsNoPartial",
+    "covers": []
+  },
+  {
+    "id": "partial-upload-only-after-interruption",
+    "rule": "A partial upload stays on the server only after a lost connection or timeout; a cancelled upload removes its temporary file.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "if useTemp, !keepTemp, let r = resumable, let partials, provider.capabilities.resumeUpload, Self.isInterruption(error) {",
+    "replace": "if useTemp, !keepTemp, let r = resumable, let partials, provider.capabilities.resumeUpload {",
+    "tests": "ResumeAndParallelTests/testCancelledUploadKeepsNoPartial",
+    "covers": []
+  },
+  {
+    "id": "opened-file-server-change",
+    "rule": "Sending an opened file back warns when the server copy changed or disappeared since it was downloaded.",
+    "file": "Sources/OpenCommanderCore/Network/RemoteEdits.swift",
+    "find": "guard let now, let size = now.size else { return true }",
+    "replace": "guard let now, let size = now.size else { return false }",
+    "tests": "RemoteOpenedFileTests",
+    "covers": []
+  },
+  {
+    "id": "known-hosts-import-never-replaces",
+    "rule": "Importing known_hosts never replaces a different trusted key of the same type.",
+    "file": "Sources/OpenCommanderCore/Network/KnownHosts.swift",
+    "find": "for info in keys where importStatus(of: info) == .new {",
+    "replace": "for info in keys where importStatus(of: info) != .alreadyTrusted {",
+    "tests": "KnownHostsTests",
+    "covers": []
+  }
+]

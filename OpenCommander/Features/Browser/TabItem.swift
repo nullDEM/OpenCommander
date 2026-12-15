@@ -3,6 +3,8 @@ import SwiftUI
 struct TabItem: View {
     let title: String
     let path: String
+    /// Kolor serwera dla kart zdalnych (nazwa serwera jest w tytule karty).
+    var serverColor: Color?
     let isSelected: Bool
     let select: () -> Void
     let close: () -> Void
@@ -10,6 +12,7 @@ struct TabItem: View {
 
     var body: some View {
         HStack(spacing: 4) {
+            if let serverColor { Circle().fill(serverColor).frame(width: 7, height: 7).accessibilityHidden(true) }
             Button(action: select) {
                 Text(title.isEmpty ? "/" : title).lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 140, alignment: .leading)

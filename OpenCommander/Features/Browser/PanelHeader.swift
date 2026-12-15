@@ -6,6 +6,7 @@ struct PanelHeader: View {
     let panel: PanelState
     let state: AppState
     let isActive: Bool
+    @Environment(\.theme) private var theme
 
     var body: some View {
         HStack(spacing: 8) {
@@ -17,11 +18,20 @@ struct PanelHeader: View {
                 Button { panel.goUp() } label: { Image(systemName: "arrow.up") }
                     .disabled(!panel.canGoUp).help("Folder nadrzędny (⌘↑)").accessibilityLabel("Folder nadrzędny")
             }
-            // `.equatable()`: bez tego domknięcie `onSelect` (nieporównywalne) wymuszałoby przeliczenie okruszków przy każdej zmianie zaznaczenia.
-            BreadcrumbBar(url: panel.location, serverName: state.serverName(of: panel.location), onSelect: { panel.navigate(to: $0) })
-                .equatable()
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(isActive ? 0.09 : 0.05)))
+            if let server = state.serverProfile(of: panel.location) { ServerBadge(profile: server) }
+            if state.editingPathSide == panel.side {
+                PathEditField(panel: panel, state: state)
+            } else {
+                // `.equatable()`: bez tego domknięcie `onSelect` (nieporównywalne) wymuszałoby przeliczenie okruszków przy każdej zmianie zaznaczenia.
+                BreadcrumbBar(url: panel.location, serverName: state.serverName(of: panel.location), onSelect: { panel.navigate(to: $0) })
+                    .equatable()
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(isActive ? 0.09 : 0.05)))
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { state.active = panel.side; state.beginPathEditing() }
+                    .help(panel.isRemote ? "" : "Dwuklik lub ⌘L — wpisz ścieżkę")
+            }
             if panel.isLoading { ProgressView().controlSize(.small).accessibilityLabel("Ładowanie") }
             Button(action: chooseFolder) { Image(systemName: "folder") }
                 .help("Wybierz folder… (⇧⌘O)").accessibilityLabel("Wybierz folder")
@@ -32,7 +42,13 @@ struct PanelHeader: View {
         .padding(.horizontal, 10).padding(.top, 9).padding(.bottom, 6)
         // Sygnał aktywności niezależny od koloru akcentu (bywa grafitowy): nieaktywny nagłówek jest przygaszony.
         .opacity(isActive ? 1 : 0.6)
-        .background(isActive ? Color.accentColor.opacity(0.12) : Color.clear)
+        .background(isActive ? theme.accent.opacity(0.12) : Color.clear)
+        // Pas w kolorze serwera pod nagłówkiem: widać, na którym serwerze jest panel, także gdy jest nieaktywny.
+        .overlay(alignment: .bottom) {
+            if let server = state.serverProfile(of: panel.location) {
+                Rectangle().fill(server.color.style).frame(height: 2).accessibilityHidden(true)
+            }
+        }
     }
 
     private func chooseFolder() {

@@ -14,7 +14,7 @@ Dwa panele, tabela, sortowanie, zaznaczanie, nawigacja, okruszki, ukryte, otwier
 - [x] filtr bieżącego folderu
 - [x] panel informacji, rozmiar folderu na żądanie
 - [x] przestrzenie robocze (`Workspace`)
-- [ ] wpisywanie ścieżki, widok ikon
+- [x] wpisywanie ścieżki (⌘L, podpowiedzi), widok ikon (⌘2)
 - [x] przeciągalny podział między panelami (własny Layout, bez HSplitView)
 - [x] automatyczne odświeżanie folderu (DispatchSource, nie pełny FSEvents)
 
@@ -31,10 +31,15 @@ Dwa panele, tabela, sortowanie, zaznaczanie, nawigacja, okruszki, ukryte, otwier
 - [x] kolejka: wysyłanie/pobieranie katalogów, anulowanie, ręczne „Ponów od początku”, konflikty, zdalne usuwanie z potwierdzeniem
 - [x] interfejs: sekcja „Połączenia”, menedżer, formularz per protokół, test połączenia, pytania o hasło i klucz hosta, widok zaufanych serwerów
 - [ ] ręczne przejście interfejsu na prawdziwym serwerze (lista w [MANUAL_TESTS.md](MANUAL_TESTS.md))
-- [ ] wznawianie transferów, równoległe transfery, otwieranie plików zdalnych (pobranie do tymczasowego i otwarcie), obserwator zmian
-- [ ] klucze ECDSA / format PEM w SFTP, import `known_hosts`
+- [x] wznawianie przerwanych transferów pojedynczych plików na żądanie (weryfikacja rozmiaru, daty i 64 KiB zakładki), równoległe transfery w folderach (1–4), otwieranie plików zdalnych (kopia robocza, wysłanie z powrotem tylko po potwierdzeniu)
+- [x] klucze ECDSA oraz PEM / PKCS#8 w SFTP, import `known_hosts`
+- [ ] obserwator zmian folderów zdalnych; wznawianie całych folderów; klucze hosta RSA w SFTP (wymaga innej biblioteki SSH)
+
+## Wygląd
+- [x] motywy (systemowy, grafit, jasny, Nord, klasyczny niebieski), paski rozmiaru, krótkie animacje (z poszanowaniem „Ogranicz ruch”), wykres prędkości, postęp w Docku, zajętość woluminów, kolory serwerów
+- [ ] kolory typów plików, gęstość listy, własny kolor akcentu, galeria, ekran startowy
 
 ## Później
-- bezpieczna synchronizacja lokalnych folderów, archiwa, historia operacji
+- (historia operacji, synchronizacja folderów, archiwa, paleta poleceń, mapa zajętości, wstrzymywanie, „Odłóż z powrotem” i tagi — zrobione)
 - rozważenie App Sandbox + security-scoped bookmarks (dystrybucja MAS)
 - lokalizacje (en)

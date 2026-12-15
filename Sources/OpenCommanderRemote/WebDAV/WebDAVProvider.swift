@@ -4,7 +4,9 @@ import OpenCommanderCore
 /// Klient WebDAV (RFC 4918) na `URLSession`: PROPFIND (głębokość 0/1), GET, PUT, MKCOL, MOVE, DELETE.
 /// HTTPS z standardową weryfikacją certyfikatu; HTTP tylko po jawnej zgodzie w profilu (walidacja jest w `ConnectionProfile`).
 ///
-/// Ograniczenia: brak wznawiania i blokad (LOCK), brak PROPPATCH; serwery bez obsługi MOVE zwrócą `unsupported`.
+/// Wznawianie pobierania przez nagłówek `Range` (tylko gdy serwer odpowie 206 z właściwym zakresem); wysyłki nie da się wznowić
+/// (WebDAV nie ma standardowego dopisywania). Jedno połączenie obsługuje równoległe transfery (URLSession).
+/// Ograniczenia: brak blokad (LOCK), brak PROPPATCH; serwery bez obsługi MOVE zwrócą `unsupported`.
 /// Katalog bazowy (prefiks ścieżki z adresu) jest korzeniem widoku — zdalne ścieżki są względem niego.
 public final class WebDAVProvider: FileProvider, @unchecked Sendable {
     private let profile: ConnectionProfile
@@ -17,6 +19,8 @@ public final class WebDAVProvider: FileProvider, @unchecked Sendable {
     public var capabilities: ProviderCapabilities {
         var c = ProviderCapabilities()
         c.reliableMetadata = true
+        c.resume = true
+        c.concurrentTransfers = true
         return c
     }
 
@@ -118,6 +122,44 @@ public final class WebDAVProvider: FileProvider, @unchecked Sendable {
         } catch { throw mapped(error, path: path.string) }
     }
 
+    public func download(_ path: RemotePath, appendingTo localFile: URL, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let handle = try FileHandle(forWritingTo: localFile)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(offset))
+        try handle.seekToEnd()
+        do {
+            let r = try await http().send("GET", url(for: path), headers: ["Accept-Encoding": "identity", "Range": "bytes=\(offset)-"],
+                                          sink: { try handle.write(contentsOf: $0) }, onReceived: { progress(offset + $0) })
+            try Self.checkPartial(r, start: offset, path: path.string)
+            if let len = r.headers["content-length"].flatMap(Int64.init) {
+                let written = (try? handle.offset()).map(Int64.init) ?? -1
+                if written != offset + len { throw NetworkError.connectionLost }
+            }
+        } catch { throw mapped(error, path: path.string) }
+    }
+
+    public func read(_ path: RemotePath, offset: Int64, length: Int) async throws -> Data {
+        guard length > 0 else { return Data() }
+        let box = DataBox()
+        do {
+            let r = try await http().send("GET", url(for: path), headers: ["Accept-Encoding": "identity", "Range": "bytes=\(offset)-\(offset + Int64(length) - 1)"],
+                                          sink: { box.append($0) })
+            try Self.checkPartial(r, start: offset, path: path.string)
+            return box.data
+        } catch { throw mapped(error, path: path.string) }
+    }
+
+    /// Serwer, który zignorował `Range` (200), oddałby cały plik od początku — to nie jest wznowienie.
+    static func checkPartial(_ r: DAVHTTPResult, start: Int64, path: String) throws {
+        guard r.status == 206 else {
+            if r.status == 200 || r.status == 416 { throw NetworkError.unsupported("wznawianie (serwer nie obsługuje zakresów)") }
+            throw NetworkError.invalidResponse("HTTP \(r.status) dla „\(path)”")
+        }
+        guard let cr = r.headers["content-range"], cr.lowercased().hasPrefix("bytes \(start)-") else {
+            throw NetworkError.invalidResponse("serwer zwrócił inny zakres niż żądany")
+        }
+    }
+
     public func upload(from localFile: URL, to path: RemotePath, overwrite: Bool, progress: @escaping @Sendable (Int64) -> Void) async throws {
         var headers: [String: String] = ["Content-Type": "application/octet-stream"]
         if !overwrite { headers["If-None-Match"] = "*" }   // serwer odrzuci (412), jeśli zasób już istnieje
@@ -192,4 +234,11 @@ public final class WebDAVProvider: FileProvider, @unchecked Sendable {
     private func mapped(_ error: Error, path: String) -> NetworkError {
         ConnectionManager.networkError(DAVHTTPClient.map(error), secrets: secrets)
     }
+}
+
+/// Bufor danych zbieranych z kolejnych kawałków odpowiedzi (wywołania z wątku sesji URL).
+final class DataBox: @unchecked Sendable {
+    private let lock = NSLock(); private var d = Data()
+    func append(_ x: Data) { lock.withLock { d.append(x) } }
+    var data: Data { lock.withLock { d } }
 }

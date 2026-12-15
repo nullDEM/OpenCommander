@@ -24,17 +24,29 @@ Niektóre pliki są chronione przez macOS (np. odebrane w Wiadomościach lub prz
 - Dwa niezależne panele; **karty** w każdym (⌘T, do 10 na panel) i **przestrzenie robocze** (zapis/przywracanie kart obu paneli).
 - Tabela z wielokrotnym zaznaczaniem i sortowaniem, okruszki ścieżki, historia, przeciągany separator paneli, konfigurowalne kolumny.
 - Pasek boczny: ulubione, miejsca, woluminy (z przyciskiem **wysuń** dla USB/kart/obrazów dysków — dysk systemowy nigdy), ostatnie lokalizacje.
-- **Szukanie (⌘F)** po nazwie w folderze i podfolderach (bez rozróżniania wielkości liter i polskich znaków), Quick Look na Spacji, panel informacji (⌘I) z rozmiarem folderu liczonym tylko na żądanie.
+- **Szukanie (⌘F)** po nazwie w folderze i podfolderach (bez rozróżniania wielkości liter i polskich znaków; `tag:nazwa` filtruje po tagu Findera), Quick Look na Spacji, panel informacji (⌘I) z podglądem zdjęć i dokumentów oraz wymiarami obrazu.
+- **Wpisywanie ścieżki** (⌘L albo dwuklik w ścieżkę) z podpowiedziami folderów (`~/…`, ścieżka względna, nazwa ulubionego) i **paleta poleceń** (⌘K) z wyszukiwaniem rozmytym poleceń i folderów.
+- **Rozmiary folderów na żywo** w panelach lokalnych (menu Widok, domyślnie włączone; liczone w tle, przerywalne, nigdy na serwerach i woluminach sieciowych) oraz **mapa zajętości** (treemap) z listą największych plików (⌥⌘U).
+- **Tagi Findera**: kolorowe kropki na liście, menu Tagi, filtr `tag:`.
+- **Widok listy i ikon** (⌘1 / ⌘2, osobno dla każdego panelu): siatka miniatur Quick Look (zdjęcia, PDF, wideo) z rozmiarami i tagami.
+- **Panel podglądu na żywo** (F3): tekst i kod z kolorowaniem składni, Markdown, zdjęcia, PDF i wszystko, co pokazuje Quick Look.
+- **Szukanie w treści i po metadanych**: w pasku filtra szukanie w treści plików przez indeks Spotlight (aplikacja sama nie czyta plików) oraz szybkie filtry rodzaju, daty modyfikacji i rozmiaru.
+- **Historia operacji** (⌘Y): co, skąd, dokąd i z jakim wynikiem — tylko zapis, bez cofania.
+- **Terminal i ścieżki**: ⌥⌘T otwiera Terminal (albo iTerm, Ghostty, Warp…) w folderze; „Kopiuj ścieżkę jako” (w cudzysłowie, z `~`, `file://`, sama nazwa, folder nadrzędny).
+- **Wygląd**: motywy (systemowy, ciemny grafit, jasny, Nord, klasyczny niebieski — menu Widok → Motyw), paski w kolumnie Rozmiar, krótkie animacje (wyłączone przy „Ogranicz ruch”), wykres prędkości kopiowania i postęp na ikonie w Docku, zajętość dysków w pasku bocznym, własny kolor każdego serwera.
+- **Klawisze funkcyjne** jak w Total Commanderze: F2 nazwa, F3 podgląd, F4 edycja, F5 kopiuj, F6 przenieś, F7 nowy folder, F8 Kosz — z opcjonalnym paskiem klawiszy.
 - Automatyczne odświeżanie po zmianach w otwartym folderze.
 
 **Operacje na plikach**
 - Kopiowanie, przenoszenie, zmiana nazwy, nowy folder, Kosz; **schowek plików** (⌘C / ⌘V, także do i z Findera) oraz **przeciąganie** między panelami i z Findera.
-- Kolejka operacji z paskiem postępu na żywo (bajty, prędkość, szacowany czas do końca), anulowanie także w środku dużego pliku.
-- Dialog konfliktów: pomiń / zachowaj obie / zastąp (zastąpiony element trafia do Kosza).
+- Kolejka operacji z paskiem postępu na żywo (bajty, prędkość, szacowany czas do końca), **wstrzymywanie i wznawianie** kopiowania lokalnego, anulowanie także w środku dużego pliku.
+- Dialog konfliktów: pomiń / zachowaj obie / zastąp (zastąpiony element trafia do Kosza), z podglądem obu wersji obok siebie i różnicami linii dla plików tekstowych.
+- **Kosz** w pasku bocznym z **„Odłóż z powrotem”** dla elementów wyrzuconych z OpenCommandera.
+- **Archiwa**: dwuklik w ZIP / TAR / 7z / RAR… otwiera zawartość jak folder; rozpakowanie i pakowanie do ZIP systemowymi `bsdtar` / `ditto` / `zip` (bez nadpisywania; wpisy nie wyjdą poza cel).
 
 **Narzędzia**
 - **Zbiorcza zmiana nazw** (⇧⌘R) z podglądem „przed → po” i blokadą kolizji.
-- **Porównanie folderów** (⇧⌘K) po nazwie, rozmiarze i dacie, z kopiowaniem różnic.
+- **Porównanie i synchronizacja folderów** (⇧⌘K) po nazwie, rozmiarze i dacie, z kopiowaniem różnic i synchronizacją (jednokierunkowo, w obie strony, lustro) z podglądem planu — zastępowane i usuwane w trybie lustra elementy trafiają do Kosza, niejednoznaczne konflikty są pomijane.
 - **Wyszukiwanie duplikatów** po zawartości (SHA-256) — uruchamiane wyłącznie na żądanie; usuwanie tylko do Kosza i zawsze z zachowaniem jednej kopii.
 
 Pełna lista skrótów: menu **Pomoc → Skróty klawiszowe** (⇧⌘/) oraz tabela poniżej.
@@ -47,10 +59,11 @@ Sekcja **Połączenia** w pasku bocznym (⌥⌘K — menedżer połączeń). Ka�
 | | SFTP | FTP | FTPS (jawny/niejawny) | WebDAV |
 |---|---|---|---|---|
 | Szyfrowanie | SSH | **brak** (wymaga jawnej zgody w profilu) | TLS 1.2+, weryfikacja certyfikatu i nazwy hosta | HTTPS (HTTP tylko po jawnej zgodzie, z ostrzeżeniem) |
-| Logowanie | hasło, klucz (Ed25519/RSA, także z hasłem do klucza) | hasło, anonimowo | hasło, anonimowo | hasło (Basic/Digest), anonimowo |
+| Logowanie | hasło, klucz (Ed25519 / RSA / ECDSA, także z hasłem do klucza — zob. ograniczenia) | hasło, anonimowo | hasło, anonimowo | hasło (Basic/Digest), anonimowo |
 | Lista, pobieranie, wysyłanie | ✅ | ✅ (MLSD; zapasowo LIST — heurystyka) | ✅ | ✅ |
 | Nowy folder, zmiana nazwy, usuwanie | ✅ | ✅ | ✅ | ✅ |
-| Wznawianie przerwanych transferów | ❌ | ❌ | ❌ | ❌ |
+| Wznawianie przerwanych transferów (na żądanie, z weryfikacją) | pobieranie i wysyłanie | pobieranie i wysyłanie | pobieranie i wysyłanie | tylko pobieranie (serwer musi obsługiwać Range) |
+| Równoległe transfery w folderze | osobne połączenia | osobne połączenia | osobne połączenia | wspólne połączenie |
 | Przenoszenie lokalne ↔ zdalne | ❌ (tylko kopia) | ❌ | ❌ | ❌ |
 | Kopiowanie serwer → serwer | ❌ | ❌ | ❌ | ❌ |
 | Weryfikacja serwera | odcisk klucza (pytanie przy pierwszym połączeniu, blokada przy zmianie) | — | certyfikat TLS | certyfikat TLS |
@@ -59,6 +72,9 @@ Co to oznacza w praktyce:
 - **Usuwanie na serwerze nie jest Koszem.** Aplikacja pyta osobno i pokazuje serwer, folder i liczbę elementów; może być nieodwracalne.
 - **Nic nie jest nadpisywane domyślnie.** Konflikt: pomiń / zachowaj obie / zastąp (zastąp na serwerze nadpisuje plik bez Kosza — dialog to mówi). Zastąpienie *folderu* na serwerze jest zablokowane.
 - Wysyłanie idzie przez nazwę tymczasową `.opencommander-tmp-…` i zmianę nazwy po sprawdzeniu rozmiaru; przerwany lub anulowany transfer nie zostawia pliku, który wyglądałby na kompletny. **Ponów** (przy nieudanej operacji) zaczyna dany element od początku — niczego nie ponawiamy automatycznie.
+- **Wznów przerwane** pojawia się tylko po zerwaniu połączenia lub przekroczeniu czasu przy pojedynczym pliku. Transfer jest kontynuowany, gdy źródło ma ten sam rozmiar i datę, a ostatnie do 64 KiB części zgadza się ze źródłem; inaczej część jest usuwana i plik idzie od początku. To nie jest pełna suma kontrolna.
+- **Równoległe transfery:** pliki z folderu idą po 1–4 naraz (*Połączenia → Równoległe transfery*, domyślnie 3).
+- **Otwieranie plików z serwera** (dwuklik, F4) pobiera kopię roboczą. Zmieniona kopia czeka na **Wyślij na serwer…**, które zawsze pyta i ostrzega, gdy plik na serwerze zmienił się od pobrania.
 - Źródło lokalne nie jest usuwane po wysłaniu. Dowiązania symboliczne na serwerze nie są rozwijane ani kopiowane.
 - Nazwy plików z serwera są niezaufane: nazwy ze `/`, `..` albo znakami sterującymi są odrzucane (ochrona przed path traversal i wstrzykiwaniem poleceń FTP).
 
@@ -67,18 +83,18 @@ Co to oznacza w praktyce:
 - Odznacz „Zapamiętaj hasło w Keychain”, a hasło będzie żyło tylko w pamięci do rozłączenia lub zamknięcia aplikacji.
 - Usuwając profil, wybierasz, czy usunąć też jego sekrety z Keychain; sekret używany przez inny profil nigdy nie jest usuwany.
 - Błędy i komunikaty przechodzą przez maskowanie (hasła, tokeny, nagłówki Authorization/Cookie, adresy z danymi logowania, bloki kluczy PEM). Aplikacja niczego nie loguje na dysk.
-- **SFTP:** przy pierwszym połączeniu widzisz host, port, typ klucza i odcisk SHA256; zaufanie jest zapisywane dopiero po Twojej zgodzie. **Zmieniony klucz blokuje połączenie bez pytania.** Lista zaufanych serwerów (podgląd/usuwanie): *Połączenia → Zaufane serwery SSH*. To własny plik aplikacji, **nie** pełna obsługa `~/.ssh/known_hosts` (bez zahaszowanych nazw, wzorców, certyfikatów i `@revoked`).
+- **SFTP:** przy pierwszym połączeniu widzisz host, port, typ klucza i odcisk SHA256; zaufanie jest zapisywane dopiero po Twojej zgodzie. **Zmieniony klucz blokuje połączenie bez pytania.** Lista zaufanych serwerów (podgląd/usuwanie): *Połączenia → Zaufane serwery SSH*. To własny plik aplikacji. *Połączenia → Importuj zaufanie z known_hosts…* wczytuje wybrane klucze (pliku nie zmienia); wiersze zahaszowane, wzorce, `@cert-authority` i `@revoked` są pomijane, a inny, już zaufany klucz nie jest zastępowany.
 - **FTPS:** brak „akceptuj wszystko” — niezaufany lub niepasujący certyfikat kończy połączenie, a serwer bez TLS nigdy nie powoduje cichego przejścia na zwykłe FTP (hasło nie jest wtedy wysyłane). **WebDAV:** bez przekierowań na inny host, bez obniżania HTTPS→HTTP, poświadczenia tylko do hosta z adresu bazowego.
 
 ### Ograniczenia połączeń
-- Transfery nie są wznawiane; SFTP przesyła dane sekwencyjnie po 32 KiB, więc przy dużym opóźnieniu jest wolniejszy niż klient OpenSSH.
-- SFTP: biblioteka Citadel czyta klucze Ed25519 i RSA w formacie OpenSSH (nie ECDSA, nie starszy format PEM); korzysta z forka `swift-nio-ssh` (zob. [ARCHITECTURE.md](pl/ARCHITECTURE.md)).
+- Wznawiane są tylko pojedyncze pliki (nie foldery); WebDAV nie wznawia wysyłania. SFTP przesyła dane sekwencyjnie po 32 KiB, więc przy dużym opóźnieniu jest wolniejszy niż klient OpenSSH.
+- SFTP: klucze Ed25519 i RSA w formacie OpenSSH (także zaszyfrowane), ECDSA P-256/384/521 w formacie OpenSSH (tylko niezaszyfrowane), PEM / PKCS#8 i PKCS#8 szyfrowany 3DES; zaszyfrowany ECDSA w OpenSSH i PKCS#8 z AES są odrzucane z podpowiedzią. Biblioteka Citadel korzysta z forka `swift-nio-ssh` (zob. [ARCHITECTURE.md](pl/ARCHITECTURE.md)).
 - FTP: bez MLSD czasy z `LIST` są przybliżone (brak roku w starszych wpisach), a nietypowe formaty list są pomijane i liczone, nie zgadywane. Jedno połączenie, operacje szeregowo. Kodowanie nazw: UTF-8.
-- WebDAV: bez blokad (LOCK) i PROPPATCH; przy Digest treść PUT może zostać wysłana dwukrotnie (po wyzwaniu serwera). Plików ze zdalnego panelu nie otwiera się bezpośrednio — skopiuj je na dysk.
+- WebDAV: bez blokad (LOCK) i PROPPATCH; przy Digest treść PUT może zostać wysłana dwukrotnie (po wyzwaniu serwera).
 - Pliki zdalne nie mają Quick Look, „Pokaż w Finderze” ani ulubionych; zbiorcza zmiana nazw, porównanie i duplikaty działają tylko lokalnie.
 - Zdalny listing odświeża się ręcznie (⌘R) i po własnych operacjach — nie ma obserwatora zmian na serwerze.
 - macOS może zapytać o dostęp do sieci lokalnej przy łączeniu z urządzeniami w LAN.
-- Jeśli serwer zerwie połączenie, następna akcja łączy ponownie (z pytaniem o hasło, gdy nie jest zapisane); przerwane operacje trzeba ponowić ręcznie.
+- Jeśli serwer zerwie połączenie, następna akcja łączy ponownie (z pytaniem o hasło, gdy nie jest zapisane); przerwane operacje trzeba ponowić lub wznowić ręcznie.
 
 ### Testy z serwerami (bezpiecznie)
 Testy automatyczne łączą się **wyłącznie z serwerami uruchamianymi w procesie testowym na 127.0.0.1** (katalogi tymczasowe, certyfikaty generowane na czas testu) — nigdy z serwerami publicznymi ani Twoimi. `swift test` pokrywa: SFTP (hasło, nieznany/zmieniony klucz hosta, zerwanie, anulowanie, Unicode), WebDAV (odpowiedzi 207, przestrzenie nazw, prefiks ścieżki, przekierowania, uwierzytelnianie, nieprawidłowy certyfikat), FTP (MLSD/LIST, tryb pasywny, zerwanie) i FTPS jawny/niejawny (weryfikacja certyfikatu i hosta, brak obniżania). Testy FTPS jawnego używają `python3` i `openssl` z systemu (pomijane, gdy ich brak).
@@ -101,6 +117,8 @@ Wersje są przypięte w `Package.swift` (Citadel `exact`) i `Package.resolved`. 
 - Przy przenoszeniu między woluminami źródło jest usuwane dopiero po udanej kopii; kopiowanie folderu do samego siebie jest blokowane; dowiązania symboliczne są kopiowane jako dowiązania.
 - Pliki tymczasowe są rejestrowane w dzienniku — po przerwanej sesji niedokończone kopie są sprzątane, a elementy przerwane w trakcie przenoszenia **przywracane**, nie kasowane.
 - Rozmiary folderów i skróty zawartości są liczone tylko po akcji użytkownika; listowanie nie czyta zawartości plików.
+- Zmiana nazwy i końcowe przeniesienie używają `renamex_np(RENAME_EXCL)`: element, który pojawi się pod nazwą docelową po sprawdzeniu konfliktu, nigdy nie zostanie zastąpiony.
+- Każda funkcja zmieniająca pliki jest wymieniona razem z testami w [DESTRUCTIVE_ACTIONS.md](pl/DESTRUCTIVE_ACTIONS.md); brak wpisu psuje test, a testy mutacyjne (`Tools/mutate/mutate.py`) dowodzą, że testy bezpieczeństwa wykrywają złamaną regułę.
 
 Szczegóły i zasady dla współtwórców: [CLAUDE.md](pl/CLAUDE.md#zasady-bezpieczeństwa-operacji).
 
@@ -158,4 +176,4 @@ Klawisze F wymagają Fn albo włączonej opcji „Używaj klawiszy F1, F2 itd. j
 Zob. [CONTRIBUTING.md](pl/CONTRIBUTING.md). Logika plikowa musi mieć testy na katalogach tymczasowych; testy sieciowe tylko na serwerach lokalnych w procesie testowym.
 
 ## Licencja i autorstwo
-MIT — zob. [LICENSE](../LICENSE). Ikona aplikacji: [Tools/icon](../Tools/icon/README.md) (zaprojektowana z użyciem skilla [logo-design](https://github.com/kaankiziltug/logo-design-skill), MIT).
+MIT — zob. [LICENSE](../LICENSE). Kilka pomysłów (listowanie wsadowe przez `getattrlistbulk`, zmiana nazwy z `RENAME_EXCL`, obserwowanie folderu przed odczytem, normalizacja ścieżek bez pytania dysku, mapa operacji niszczących i testy mutacyjne oraz funkcje: wpisywanie ścieżki, paleta poleceń, mapa zajętości, podgląd konfliktu, wstrzymywanie, synchronizacja, archiwa, „Odłóż z powrotem” i tagi) pochodzi ze [Strata Files](https://github.com/cristipufu/strata-files) autorstwa Cristiana Pufu (MIT); kod jest nasz. Ikona aplikacji: [Tools/icon](../Tools/icon/README.md) (zaprojektowana z użyciem skilla [logo-design](https://github.com/kaankiziltug/logo-design-skill), MIT).

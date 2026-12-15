@@ -12,6 +12,7 @@ struct PanelTable: View {
     /// Widoczność kolumn (prawy klik na nagłówku tabeli); zapamiętywana przez system. Każdy panel ma własny klucz:
     /// wspólny zapis dla dwóch tabel nadpisywałby się nawzajem, a tabela odtwarzana po ukryciu panelu odczytywałaby cudzy stan.
     @SceneStorage private var columns: TableColumnCustomization<FileEntry>
+    @Environment(\.theme) private var theme
     @State private var quickLookURL: URL?
 
     init(panel: PanelState, state: AppState, focus: FocusState<PanelSide?>.Binding) {
@@ -22,18 +23,29 @@ struct PanelTable: View {
                                 "OpenCommander.columns.v3.\(panel.side == .left ? "left" : "right")")
     }
 
+    @ViewBuilder private func sizeBar(_ entry: FileEntry, _ scale: SizeScale?) -> some View {
+        if let scale {
+            GeometryReader { geo in
+                let width = geo.size.width * scale.fraction(entry.size ?? panel.folderSizes[entry.id])
+                RoundedRectangle(cornerRadius: 3).fill(Color(nsColor: theme.sizeBarColor).opacity(0.28)).frame(width: width >= 2 ? width : 0)
+            }
+        }
+    }
+
     var body: some View {
+        let scale = state.showSizeBars ? SizeScale(entries: panel.visibleEntries, folderSizes: panel.folderSizes) : nil
         Table(of: FileEntry.self, selection: $panel.selection, sortOrder: $panel.sortComparators, columnCustomization: $columns) {
             TableColumn("Nazwa", value: \.name) { entry in
-                NameCell(entry: entry, base: panel.isRecursiveSearch ? panel.location : nil)
+                NameCell(entry: entry, base: panel.isRecursiveSearch ? panel.location : nil, tags: panel.tags[entry.id] ?? [])
             }
             .width(min: 90, ideal: 170)
             .customizationID("name")
             .disabledCustomizationBehavior(.visibility)
             TableColumn("Rozmiar", value: \.sortSize) { entry in
-                Text(entry.size.map { ProgressFormat.bytes($0) } ?? "—")
+                Text((entry.size ?? panel.folderSizes[entry.id]).map { ProgressFormat.bytes($0) } ?? "—")
                     .monospacedDigit().foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    .background(alignment: .leading) { sizeBar(entry, scale) }
             }
             .width(min: 50, ideal: 66, max: 120)
             .customizationID("size")

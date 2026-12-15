@@ -10,8 +10,16 @@ struct CompareSheet: View {
     @State private var failure: String?
     @State private var selection = Set<ComparisonItem.ID>()
     @State private var filter: Filter = .all
-    @State private var left = URL(fileURLWithPath: "/")
-    @State private var right = URL(fileURLWithPath: "/")
+    @State private var left = URL(fileURLWithPath: "/", isDirectory: true)
+    @State private var right = URL(fileURLWithPath: "/", isDirectory: true)
+    @State private var syncMode: SyncMode = .leftToRight
+    @State private var showPlan = false
+    @State private var confirmSync = false
+
+    private var plan: Result<SyncPlan, Error>? {
+        guard let diff else { return nil }
+        return Result { try FolderSync.plan(diff, mode: syncMode) }
+    }
 
     enum Filter: String, CaseIterable, Identifiable {
         case all = "Wszystkie", onlyLeft = "Tylko lewy", onlyRight = "Tylko prawy", differs = "Różnią się"
@@ -72,6 +80,7 @@ struct CompareSheet: View {
                      + (diff.truncated ? " · wynik obcięty — zawęź foldery" : ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
+            syncSection
             HStack {
                 Button("Kopiuj zaznaczone →") { copy(from: left, to: right, items: chosen.filter { $0.state != .onlyRight }) }
                     .disabled(chosen.filter { $0.state != .onlyRight }.isEmpty)
@@ -89,6 +98,80 @@ struct CompareSheet: View {
             left = state.left.location; right = state.right.location
             load()
         }
+    }
+
+    /// Synchronizacja całego porównania: plan do obejrzenia przed wykonaniem; nic nie jest kasowane (zastępowane → Kosz).
+    @ViewBuilder private var syncSection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Picker("Synchronizacja", selection: $syncMode) {
+                        ForEach(SyncMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .frame(maxWidth: 360)
+                    Spacer()
+                    Button("Synchronizuj…") { confirmSync = true }
+                        .disabled(!canSync)
+                }
+                switch plan {
+                case .some(.success(let p)):
+                    Text(summary(p)).font(.caption).foregroundStyle(.secondary)
+                    if !p.isEmpty || !p.conflicts.isEmpty {
+                        DisclosureGroup("Plan (\(p.changeCount) zmian, \(p.conflicts.count) pominiętych)", isExpanded: $showPlan) {
+                            planList(p)
+                        }
+                        .font(.caption)
+                    }
+                case .some(.failure(let error)):
+                    Text(error.localizedDescription).font(.caption).foregroundStyle(.orange)
+                case .none:
+                    EmptyView()
+                }
+            }
+        }
+        .confirmationDialog("Wykonać synchronizację?", isPresented: $confirmSync, titleVisibility: .visible) {
+            Button("Synchronizuj") {
+                if case .success(let p)? = plan { state.runSync(p, left: left, right: right); dismiss() }
+            }
+            Button("Anuluj", role: .cancel) {}
+        } message: {
+            if case .success(let p)? = plan { Text(summary(p) + "\n\nZastępowane wersje i usuwane w trybie lustra elementy trafią do Kosza. Konflikty bez jednoznacznej decyzji zostaną pominięte.") }
+        }
+    }
+
+    private var canSync: Bool {
+        guard !loading, case .success(let p)? = plan else { return false }
+        return !p.isEmpty
+    }
+
+    private func summary(_ p: SyncPlan) -> String {
+        var parts: [String] = []
+        if !p.toRight.isEmpty { parts.append("→ do prawego: \(p.toRight.count)") }
+        if !p.toLeft.isEmpty { parts.append("← do lewego: \(p.toLeft.count)") }
+        if !p.trashRight.isEmpty { parts.append("do Kosza po prawej: \(p.trashRight.count)") }
+        if !p.trashLeft.isEmpty { parts.append("do Kosza po lewej: \(p.trashLeft.count)") }
+        if !p.conflicts.isEmpty { parts.append("pominięte konflikty: \(p.conflicts.count)") }
+        return parts.isEmpty ? "Nic do zrobienia w tym trybie." : parts.joined(separator: " · ")
+    }
+
+    private func planList(_ p: SyncPlan) -> some View {
+        let rows: [(String, String, Color)] =
+            p.toRight.map { ("→", $0, .blue) } + p.toLeft.map { ("←", $0, .purple) }
+            + p.trashRight.map { ("🗑 P", $0, .red) } + p.trashLeft.map { ("🗑 L", $0, .red) }
+            + p.conflicts.map { ("⚠︎", "\($0.path) — \($0.reason)", .orange) }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(Array(rows.prefix(500).enumerated()), id: \.offset) { _, r in
+                    HStack(spacing: 6) {
+                        Text(r.0).foregroundStyle(r.2).frame(width: 30, alignment: .leading)
+                        Text(r.1).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                if rows.count > 500 { Text("…oraz \(rows.count - 500) kolejnych").foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxHeight: 140)
     }
 
     /// „Takie same” tylko wtedy, gdy porównanie objęło wszystko; pominięte elementy oznaczają wynik niepełny.

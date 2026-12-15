@@ -44,18 +44,18 @@ public enum FileService {
             journal?.register(.init(tmp: tmp.path, kind: .movedSource, original: url.path))
             defer { journal?.unregister(tmpPath: tmp.path) }
             do {
-                try fm.moveItem(at: url, to: tmp)
+                try SafeRename.move(url, to: tmp)
             } catch { throw OperationError.map(error, item: oldName) }
             do {
-                try fm.moveItem(at: tmp, to: target)
+                try SafeRename.move(tmp, to: target)
             } catch {
-                try? fm.moveItem(at: tmp, to: url) // wycofanie
+                try? SafeRename.move(tmp, to: url) // wycofanie
                 throw OperationError.map(error, item: oldName)
             }
             return target
         }
         do {
-            try fm.moveItem(at: url, to: target)
+            try SafeRename.move(url, to: target)
         } catch { throw OperationError.map(error, item: oldName) }
         return target
     }
@@ -157,7 +157,7 @@ public struct Breadcrumb: Identifiable, Equatable, Sendable {
 public enum Breadcrumbs {
     /// Okruszki ścieżki. Dla `/Volumes/Nazwa/...` korzeniem jest wolumin „Nazwa”, nie dysk systemowy.
     public static func items(for url: URL, rootName: String = Locations.rootVolumeName()) -> [Breadcrumb] {
-        let comps = url.standardizedFileURL.pathComponents
+        let comps = PathSpelling.standardized(url).pathComponents  // wołane z widoku: bez pytania dysku
         var current = URL(fileURLWithPath: "/")
         var result: [Breadcrumb] = []
         var rest = comps.dropFirst()

@@ -14,6 +14,10 @@ struct PanelContextMenu: View {
         if entries.isEmpty {
             Button("Nowy folder") { state.active = panel.side; state.requestNewFolder() }
             Button("Odśwież") { panel.reload() }
+            if !panel.isRemote { Button("Otwórz w Terminalu") { state.active = panel.side; panel.selection = []; state.openTerminal() } }
+            if !panel.isRemote {
+                Button("Mapa zajętości tego folderu…") { state.active = panel.side; panel.selection = []; state.requestDiskUsage() }
+            }
             Button(state.showHidden ? "Ukryj pliki ukryte" : "Pokaż pliki ukryte") { state.setShowHidden(!state.showHidden) }
         } else {
             selectionItems(entries)
@@ -22,7 +26,15 @@ struct PanelContextMenu: View {
 
     @ViewBuilder
     private func selectionItems(_ entries: [FileEntry]) -> some View {
-        Button("Otwórz") { state.select(ids, in: panel); state.open(entries, in: panel) }
+        if state.isTrash(panel) {
+            Button("Odłóż z powrotem") { state.putBack(entries) }
+                .disabled(!entries.allSatisfy { state.canPutBack($0) })
+                .help("Działa dla elementów wyrzuconych z OpenCommandera; pozostałe odłóż w Finderze.")
+            Divider()
+        }
+        Button(panel.isRemote && entries.contains(where: { !$0.isDirectory }) ? "Otwórz (pobierz kopię)" : "Otwórz") {
+            state.select(ids, in: panel); state.open(entries, in: panel)
+        }
         if !panel.isRemote, entries.count == 1, !entries[0].isNavigable {
             OpenWithMenu(state: state, url: entries[0].url)
         }
@@ -34,6 +46,15 @@ struct PanelContextMenu: View {
             Divider()
         }
         Button("Kopiuj ścieżkę") { state.select(ids, in: panel); state.copyPathToPasteboard() }
+        Menu("Kopiuj ścieżkę jako") {
+            ForEach(PathFormat.allCases) { f in Button(f.title) { state.select(ids, in: panel); state.copyPaths(f) } }
+        }
+        if !panel.isRemote, entries.count == 1, entries[0].isNavigable {
+            Button("Otwórz w Terminalu") { state.select(ids, in: panel); state.openTerminal() }
+        }
+        if entries.contains(where: { !$0.isDirectory }) {
+            Button(panel.isRemote ? "Edytuj kopię (F4)" : "Edytuj (F4)") { state.select(ids, in: panel); state.editSelection() }
+        }
         Button("Informacje") { state.select(ids, in: panel); state.showInspector = true }
         if entries.count == 1, entries[0].isNavigable, !panel.isRemote {
             Button("Otwórz w nowej karcie") { state.select(ids, in: panel); state.openInNewTab(entries[0].url) }
@@ -41,6 +62,27 @@ struct PanelContextMenu: View {
                 Button("Usuń z ulubionych") { state.removeFavorite(entries[0].url) }
             } else {
                 Button("Dodaj do ulubionych") { state.addFavorite(entries[0].url) }
+            }
+        }
+        if !panel.isRemote {
+            Divider()
+            if entries.count == 1, ArchiveTool.isArchive(entries[0].url) {
+                Button("Przeglądaj archiwum…") { state.sheet = .archive(entries[0].url) }
+                Button("Rozpakuj tutaj") { state.select(ids, in: panel); state.extractSelection(toOtherPanel: false) }
+                Button("Rozpakuj do drugiego panelu") { state.select(ids, in: panel); state.extractSelection(toOtherPanel: true) }
+                    .disabled(!state.panelVisibility.isVisible(panel.side.other) || state.panel(panel.side.other).isRemote)
+            }
+            Button("Spakuj do ZIP") { state.select(ids, in: panel); state.compressSelection() }
+            if entries.count == 1, entries[0].isDirectory, !entries[0].isSymbolicLink {
+                Button("Mapa zajętości…") { state.select(ids, in: panel); state.requestDiskUsage() }
+            }
+            Menu("Tagi") {
+                ForEach(AppState.standardTags, id: \.name) { tag in
+                    let has = entries.allSatisfy { (panel.tags[$0.id] ?? []).contains(tag.name) }
+                    Button { state.toggleTag(tag.name, on: entries, in: panel) } label: {
+                        Label { Text(tag.name) } icon: { Image(nsImage: TagDot.image(tag.color, checked: has)) }
+                    }
+                }
             }
         }
         Divider()

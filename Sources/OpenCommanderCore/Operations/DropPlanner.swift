@@ -13,9 +13,9 @@ public enum DropPlanner {
 
     /// Pomija elementy, które już leżą w folderze docelowym (upuszczenie na własny folder) lub nim są.
     public static func effectiveSources(_ sources: [URL], destination: URL) -> [URL] {
-        let dest = destination.standardizedFileURL.path
+        let dest = PathSpelling.standardizedPath(destination.path)
         return sources.filter {
-            let u = $0.standardizedFileURL
+            let u = PathSpelling.standardized($0)
             return u.deletingLastPathComponent().path != dest && u.path != dest
         }
     }

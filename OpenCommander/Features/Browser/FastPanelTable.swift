@@ -15,6 +15,7 @@ struct FastPanelTable: View {
     let state: AppState
     var focus: FocusState<PanelSide?>.Binding
     @State private var quickLookURL: URL?
+    @Environment(\.theme) private var theme
 
     var body: some View {
         FileTableRepresentable(
@@ -23,6 +24,10 @@ struct FastPanelTable: View {
             sortKey: panel.sortKey, sortAscending: panel.sortAscending,
             isActive: state.active == panel.side,
             base: panel.isRecursiveSearch ? panel.location : nil,
+            folderSizes: panel.folderSizes,
+            tags: panel.tags,
+            sizeBars: state.showSizeBars,
+            theme: theme,
             quickLookURL: $quickLookURL
         )
         .quickLookPreview($quickLookURL, in: (panel.isRemote || quickLookURL == nil) ? [] : panel.selectedEntries.map(\.url))
@@ -36,8 +41,9 @@ struct FastPanelTable: View {
 private struct NameCellRow: View {
     let entry: FileEntry
     let base: URL?
+    var tags: [String] = []
     var body: some View {
-        NameCell(entry: entry, base: base).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 2)
+        NameCell(entry: entry, base: base, tags: tags).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 2)
     }
 }
 
@@ -51,6 +57,11 @@ private struct FileTableRepresentable: NSViewRepresentable {
     let sortAscending: Bool
     let isActive: Bool
     let base: URL?
+    /// Rozmiary folderów na żywo i tagi — zmiana przerysowuje tylko widoczne komórki nazwy i rozmiaru.
+    let folderSizes: [FileEntry.ID: Int64]
+    let tags: [FileEntry.ID: [String]]
+    let sizeBars: Bool
+    let theme: AppTheme
     @Binding var quickLookURL: URL?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -110,6 +121,14 @@ private struct FileTableRepresentable: NSViewRepresentable {
         c.parent = self
         guard let table = c.table else { return }
 
+        // Motyw i paski: kolory są w komórkach i wierszach, więc zmiana odświeża widoczne wiersze.
+        if theme != c.theme || sizeBars != c.sizeBars {
+            c.theme = theme
+            c.sizeBars = sizeBars
+            c.sizeScale = nil
+            c.refreshVisibleRows()
+        }
+
         // Dane: przeładowanie tylko przy nowej tablicy wpisów (tożsamość bufora) lub zmianie trybu wyszukiwania.
         let identity = entries.withUnsafeBufferPointer { UnsafeRawPointer($0.baseAddress) }
         if identity != c.entriesIdentity || entries.count != c.entries.count || base != c.base {
@@ -117,8 +136,28 @@ private struct FileTableRepresentable: NSViewRepresentable {
             c.entriesIdentity = identity
             c.base = base
             c.indexByID = nil
+            c.folderSizes = folderSizes
+            c.tags = tags
+            c.sizeScale = nil
             c.updating { table.reloadData() }
             c.appliedSelection = nil
+        } else if folderSizes != c.folderSizes || tags != c.tags {
+            // Tylko zmienione kolumny widocznych wierszy: rozmiary → kolumna Rozmiar (zwykłe pole tekstowe),
+            // tagi → kolumna Nazwa. Komórka nazwy nie jest podmieniana przy każdej porcji rozmiarów (klik w trakcie).
+            var ids: [String] = []
+            if folderSizes != c.folderSizes { ids.append("size") }
+            if tags != c.tags { ids.append("name") }
+            if folderSizes != c.folderSizes { c.sizeScale = nil }
+            c.folderSizes = folderSizes
+            c.tags = tags
+            let visible = table.rows(in: table.preparedContentRect)
+            if visible.length > 0 {
+                let rows = IndexSet(integersIn: visible.location..<(visible.location + visible.length))
+                let cols = IndexSet(ids.compactMap { id in
+                    let i = table.column(withIdentifier: .init(id)); return i >= 0 ? i : nil
+                })
+                c.updating { table.reloadData(forRowIndexes: rows, columnIndexes: cols) }
+            }
         }
 
         // Sortowanie: dokładnie jeden deskryptor zgodny ze stanem panelu (AppKit odtwarza też zapisane dodatkowe
@@ -165,8 +204,14 @@ private struct FileTableRepresentable: NSViewRepresentable {
         var entries: [FileEntry] = []
         var entriesIdentity: UnsafeRawPointer?
         var base: URL?
+        var folderSizes: [FileEntry.ID: Int64] = [:]
+        var tags: [FileEntry.ID: [String]] = [:]
         var indexByID: [FileEntry.ID: Int]?
         var appliedSelection: Set<FileEntry.ID>?
+        var theme = AppTheme.system
+        var sizeBars = true
+        /// Skala pasków rozmiaru — liczona raz na zestaw danych, przy pierwszej rysowanej komórce.
+        var sizeScale: SizeScale?
         var wasActive = false
         var focusPending = false
         private var isUpdating = false
@@ -195,7 +240,34 @@ private struct FileTableRepresentable: NSViewRepresentable {
             return table.selectedRowIndexes.contains(row) ? ids(for: table.selectedRowIndexes) : [entries[row].id]
         }
 
+        /// Przerysowuje widoczne wiersze bez utraty zaznaczenia i przewinięcia.
+        func refreshVisibleRows() {
+            guard let table else { return }
+            table.backgroundColor = theme.palette?.panel ?? .controlBackgroundColor
+            table.enumerateAvailableRowViews { row, _ in (row as? ThemedRowView)?.selectionColor = self.theme.palette?.selection }
+            let visible = table.rows(in: table.preparedContentRect), column = table.column(withIdentifier: .init("size"))
+            guard visible.length > 0, column >= 0 else { return }
+            updating {
+                table.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<(visible.location + visible.length)),
+                                 columnIndexes: [column])
+            }
+        }
+
+        private func sizeFraction(_ size: Int64?) -> Double {
+            guard sizeBars else { return 0 }
+            if sizeScale == nil { sizeScale = SizeScale(entries: entries, folderSizes: folderSizes) }
+            return sizeScale?.fraction(size) ?? 0
+        }
+
         // MARK: Dane i komórki
+
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            let id = NSUserInterfaceItemIdentifier("row")
+            let view = tableView.makeView(withIdentifier: id, owner: nil) as? ThemedRowView ?? ThemedRowView()
+            view.identifier = id
+            view.selectionColor = theme.palette?.selection
+            return view
+        }
 
         func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
 
@@ -204,7 +276,7 @@ private struct FileTableRepresentable: NSViewRepresentable {
             let entry = entries[row]
             switch tableColumn.identifier.rawValue {
             case "name":
-                let cell = NameCellRow(entry: entry, base: base)
+                let cell = NameCellRow(entry: entry, base: base, tags: tags[entry.id] ?? [])
                 if let view = tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? PassthroughHostingView<NameCellRow> {
                     view.rootView = cell
                     return view
@@ -214,7 +286,14 @@ private struct FileTableRepresentable: NSViewRepresentable {
                 view.identifier = tableColumn.identifier
                 return view
             case "size":
-                return textCell(tableView, tableColumn.identifier, entry.size.map { ProgressFormat.bytes($0) } ?? "—", alignment: .right, digits: true)
+                let size = entry.size ?? folderSizes[entry.id]
+                let cell = textCell(tableView, tableColumn.identifier, size.map { ProgressFormat.bytes($0) } ?? (entry.isDirectory && !entry.isSymbolicLink && !folderSizes.isEmpty ? "…" : "—"),
+                                alignment: .right, digits: true)
+                if let bar = cell as? SizeBarCellView {
+                    bar.barColor = theme.sizeBarColor
+                    bar.fraction = sizeFraction(size)
+                }
+                return cell
             case "kind":
                 return textCell(tableView, tableColumn.identifier, entry.kind, alignment: .left, digits: false)
             default:
@@ -228,7 +307,7 @@ private struct FileTableRepresentable: NSViewRepresentable {
             if let reused = tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView {
                 cell = reused
             } else {
-                cell = NSTableCellView()
+                cell = id.rawValue == "size" ? SizeBarCellView() : NSTableCellView()
                 cell.identifier = id
                 let field = NSTextField(labelWithString: "")
                 field.translatesAutoresizingMaskIntoConstraints = false

@@ -18,20 +18,34 @@ struct RootView: View {
                     PanelView(panel: state.right, tabs: state.tabsRight, state: state, focus: $focus)
                         .id(state.right.id)
                 }
+                if !state.openedRemoteFiles.isEmpty {
+                    RemoteEditsBar(state: state).transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 OperationsBar(state: state)
+                if state.showFunctionKeys {
+                    FunctionKeyBar(state: state).transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .animation(Motion.standard, value: state.openedRemoteFiles.isEmpty)
+            .animation(Motion.standard, value: state.showFunctionKeys)
+            .animation(Motion.standard, value: state.operations.jobs.isEmpty)
+            .panelBackground()
+            .background(DockProgressObserver(operations: state.operations))
             .inspector(isPresented: $state.showInspector) {
-                InfoPanel(state: state)
-                    .inspectorColumnWidth(min: 220, ideal: 270, max: 360)
+                InspectorContainer(state: state)
+                    .inspectorColumnWidth(min: 220, ideal: 300, max: 600)
             }
         }
         .toolbar { MainToolbar(state: state) }
+        .themedToolbar()
         .onChange(of: focus) { _, new in if let new { state.active = new } }
         .onChange(of: state.active) { _, new in focus = new; state.persist() }
         .onAppear {
             focus = state.active
+            NSApp.appearance = state.theme.appearance
+            state.installFunctionKeyMonitor()
             #if DEBUG
-            if #available(macOS 15.0, *) { UISelfTest.startIfRequested(state) }
+            if #available(macOS 15.0, *) { UISelfTest.startIfRequested(state); UIFeatureSelfTest.startIfRequested(state) }
             #endif
         }
         .sheet(item: $state.sheet) { sheet in
@@ -55,6 +69,16 @@ struct RootView: View {
                 ConnectionFormSheet(state: state, existing: profile)
             case .trustedHosts:
                 TrustedHostsSheet(state: state)
+            case .palette:
+                CommandPalette(state: state)
+            case .diskUsage(let root):
+                DiskUsageSheet(root: root, state: state)
+            case .archive(let url):
+                ArchiveSheet(archive: url, state: state)
+            case .history:
+                HistorySheet(state: state)
+            case .importKnownHosts:
+                KnownHostsImportSheet(state: state)
             case .rename(let entry):
                 NameSheet(title: "Zmień nazwę", message: "Nowa nazwa dla „\(entry.name)”.",
                           initial: entry.name, confirmTitle: "Zmień") { await state.rename(entry, to: $0) }
@@ -78,9 +102,41 @@ struct RootView: View {
                 Text("Serwer: \(r.serverName)\nFolder: \(r.path)\nElementy: \(Polish.items(r.entries.count))\n\nTo NIE jest Kosz — usunięcie na serwerze może być nieodwracalne. Foldery są usuwane razem z zawartością.")
             }
         }
+        .confirmationDialog(sendBackTitle, isPresented: $state.showsSendBackDialog, titleVisibility: .visible) {
+            if let r = state.pendingSendBack {
+                Button(r.serverChanged ? "Wyślij mimo to" : "Wyślij na serwer", role: .destructive) { state.confirmSendBack(r) }
+            }
+            Button("Anuluj", role: .cancel) { state.pendingSendBack = nil }
+        } message: {
+            if let r = state.pendingSendBack {
+                Text((r.serverChanged ? "Uwaga: plik na serwerze zmienił się (albo zniknął) od pobrania — wysłanie nadpisze tamte zmiany.\n\n" : "")
+                     + "Serwer: \(r.server)\nPlik: \(r.path)\n\nNowa wersja zastąpi plik na serwerze. Na serwerze nie ma Kosza — poprzedniej wersji nie da się potem przywrócić z aplikacji.")
+            }
+        }
+        .confirmationDialog(closeRemoteTitle, isPresented: $state.showsCloseRemoteDialog, titleVisibility: .visible) {
+            if let f = state.pendingCloseRemote {
+                Button("Zakończ bez wysyłania", role: .destructive) { state.closeRemoteFile(f, confirmed: true) }
+            }
+            Button("Anuluj", role: .cancel) { state.pendingCloseRemote = nil }
+        } message: {
+            Text("Zmiany w kopii nie zostały wysłane na serwer. Kopia trafi do Kosza — można ją stamtąd przywrócić.")
+        }
         .alert("Błąd", isPresented: $state.showsAlert) {
             Button("OK", role: .cancel) {}
         } message: { Text(state.alertMessage ?? "") }
+        // Na końcu, żeby motyw objął także arkusze i okna dialogowe.
+        .environment(\.theme, state.theme)
+        .tint(state.theme.palette.map { Color(nsColor: $0.accent) })
+    }
+
+    private var sendBackTitle: String {
+        guard let r = state.pendingSendBack else { return "" }
+        return "Wysłać „\(r.file.name)” z powrotem na serwer?"
+    }
+
+    private var closeRemoteTitle: String {
+        guard let f = state.pendingCloseRemote else { return "" }
+        return "Zakończyć pracę z „\(f.name)”?"
     }
 
     private var remoteDeleteTitle: String {

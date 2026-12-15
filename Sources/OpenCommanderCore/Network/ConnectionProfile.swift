@@ -62,16 +62,20 @@ public struct ConnectionProfile: Codable, Identifiable, Equatable, Sendable {
     /// Jawna zgoda na połączenie bez szyfrowania (zwykłe FTP, WebDAV przez HTTP).
     public var allowInsecure: Bool
     public var connectTimeoutSeconds: Int
+    /// Nazwa koloru (`ServerColor`); `nil` = automatyczny. Tekst, a nie typ, żeby nieznana nazwa nie psuła odczytu profilu.
+    public var colorName: String?
 
     public init(id: UUID = UUID(), name: String, proto: ConnectionProtocol, host: String = "", port: Int? = nil,
                 username: String = "", initialPath: String = "/", baseURL: String? = nil, auth: AuthMode = .password,
                 keyFilePath: String? = nil, passwordRef: SecretRef? = nil, passphraseRef: SecretRef? = nil,
-                ftpsMode: FTPSMode = .explicit, allowInsecure: Bool = false, connectTimeoutSeconds: Int = 20) {
+                ftpsMode: FTPSMode = .explicit, allowInsecure: Bool = false, connectTimeoutSeconds: Int = 20,
+                colorName: String? = nil) {
         self.id = id; self.name = name; self.proto = proto; self.host = host
         self.port = port ?? Self.defaultPort(proto, ftpsMode: ftpsMode, baseURL: baseURL)
         self.username = username; self.initialPath = initialPath; self.baseURL = baseURL; self.auth = auth
         self.keyFilePath = keyFilePath; self.passwordRef = passwordRef; self.passphraseRef = passphraseRef
         self.ftpsMode = ftpsMode; self.allowInsecure = allowInsecure; self.connectTimeoutSeconds = connectTimeoutSeconds
+        self.colorName = colorName
     }
 
     /// `baseURL` jako tekst do pola formularza (`nil` = pusty tekst). Pozwala użyć `$draft.baseURLText` zamiast ręcznego `Binding`.

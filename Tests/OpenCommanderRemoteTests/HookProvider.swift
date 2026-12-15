@@ -5,6 +5,7 @@ import Foundation
 /// Provider-opakowanie: woła `onUploadBytes` przy każdym kawałku uploadu (deterministyczne wstrzykiwanie awarii/anulowania).
 final class HookProvider: FileProvider, @unchecked Sendable {
     let base: any FileProvider; let hook: @Sendable (Int64) -> Void
+    var onDownloadBytes: (@Sendable (Int64) -> Void)?
     init(base: any FileProvider, onUploadBytes: @escaping @Sendable (Int64) -> Void) { self.base = base; self.hook = onUploadBytes }
     var capabilities: ProviderCapabilities { base.capabilities }
     func connect() async throws { try await base.connect() }
@@ -12,7 +13,17 @@ final class HookProvider: FileProvider, @unchecked Sendable {
     func initialPath() async throws -> RemotePath { try await base.initialPath() }
     func list(_ p: RemotePath) async throws -> [RemoteEntry] { try await base.list(p) }
     func stat(_ p: RemotePath) async throws -> RemoteEntry? { try await base.stat(p) }
-    func download(_ p: RemotePath, to l: URL, progress: @escaping @Sendable (Int64) -> Void) async throws { try await base.download(p, to: l, progress: progress) }
+    func download(_ p: RemotePath, to l: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let h = onDownloadBytes
+        try await base.download(p, to: l) { n in h?(n); progress(n) }
+    }
+    func download(_ p: RemotePath, appendingTo l: URL, from o: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await base.download(p, appendingTo: l, from: o, progress: progress)
+    }
+    func read(_ p: RemotePath, offset: Int64, length: Int) async throws -> Data { try await base.read(p, offset: offset, length: length) }
+    func upload(from l: URL, appendingTo p: RemotePath, from o: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try await base.upload(from: l, appendingTo: p, from: o, progress: progress)
+    }
     func upload(from l: URL, to p: RemotePath, overwrite: Bool, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let h = hook
         try await base.upload(from: l, to: p, overwrite: overwrite) { n in h(n); progress(n) }

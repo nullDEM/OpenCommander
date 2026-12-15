@@ -1,0 +1,173 @@
+import AppKit
+import OpenCommanderCore
+
+/// Pobranie pliku z serwera do otwarcia na tym Macu (czeka w kolejce operacji).
+struct PendingRemoteOpen {
+    let id: UUID
+    let entry: FileEntry
+    let folder: URL
+    let editor: Bool
+}
+
+/// Prośba o wysłanie zmienionej kopii z powrotem (pokazywana w oknie potwierdzenia).
+struct SendBackRequest: Identifiable {
+    let id = UUID()
+    let file: RemoteOpenedFile
+    let server: String
+    let path: String
+    /// Plik na serwerze zmienił się (albo zniknął) od pobrania — wysłanie nadpisze tamtą wersję.
+    let serverChanged: Bool
+}
+
+extension AppState {
+    #if DEBUG
+    /// Samotest nie otwiera kopii w innych programach (TextEdit itp.).
+    static var suppressExternalOpen = false
+    #endif
+
+    // MARK: - Otwieranie
+
+    /// Pobiera wybrane pliki z serwera do osobnych folderów roboczych i otwiera je (domyślnym programem albo edytorem tekstu).
+    /// Pobieranie idzie zwykłą kolejką operacji (plik tymczasowy, sprawdzenie rozmiaru).
+    func openRemote(_ entries: [FileEntry], editor: Bool) {
+        let files = entries.filter { !$0.isDirectory }
+        guard !files.isEmpty else { return }
+        let base = RemoteOpenedFile.defaultBase
+        for e in files {
+            if let already = openedRemoteFiles.first(where: { $0.remote == e.url }) {
+                openLocalCopy(already.local, editor: editor)   // ta sama kopia — bez ponownego pobierania
+                continue
+            }
+            let id = UUID()
+            let folder = RemoteOpenedFile.folder(for: id, in: base)
+            Task {
+                do {
+                    try await Task.detached { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }.value
+                } catch {
+                    alertMessage = "Nie można przygotować folderu na kopię pliku: \(error.localizedDescription)"
+                    return
+                }
+                var op = FileOperation(kind: .copy, sources: [e.url], destination: folder)
+                op.label = "Pobieranie do otwarcia: „\(e.name)”"
+                pendingOpens[op.id] = PendingRemoteOpen(id: id, entry: e, folder: folder, editor: editor)
+                operations.enqueue(op)
+            }
+        }
+    }
+
+    func remoteOpenFinished(_ job: OperationCenter.Job, _ open: PendingRemoteOpen) {
+        guard job.state == .completed,
+              case .completed(let url?)? = job.report?.results.first?.outcome else { return }
+        let remoteBaseline = open.entry.size.map { FileStamp(size: $0, modified: open.entry.modificationDate) }
+        Task {
+            guard let stamp = await Task.detached(operation: { FileStamp.of(local: url) }).value else { return }
+            openedRemoteFiles.append(RemoteOpenedFile(id: open.id, remote: open.entry.url, local: url,
+                                                      localBaseline: stamp, remoteBaseline: remoteBaseline))
+            openLocalCopy(url, editor: open.editor)
+            startRemoteWatch()
+        }
+    }
+
+    func openLocalCopy(_ url: URL, editor: Bool) {
+        #if DEBUG
+        if Self.suppressExternalOpen { return }   // samotest nie uruchamia innych programów
+        #endif
+        if editor, let app = NSWorkspace.shared.urlForApplication(toOpen: .plainText) {
+            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Co 2 s sprawdza (w tle, tylko atrybuty) czy kopie zmieniły się od pobrania. Kończy się, gdy nie ma otwartych kopii.
+    func startRemoteWatch() {
+        guard remoteWatchTask == nil else { return }
+        remoteWatchTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let files = self.openedRemoteFiles
+                if files.isEmpty { self.remoteWatchTask = nil; return }
+                let changed = await Task.detached {
+                    Set(files.filter { $0.isModifiedLocally(now: FileStamp.of(local: $0.local)) }.map(\.id))
+                }.value
+                if changed != self.modifiedRemoteFiles { self.modifiedRemoteFiles = changed }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    func serverName(for url: URL) -> String {
+        guard let loc = RemoteLocation(url: url), let p = connections.profile(loc.connectionID) else { return "serwer" }
+        return p.host.isEmpty ? p.name : "\(p.name) (\(p.host))"
+    }
+
+    // MARK: - Wysyłanie z powrotem
+
+    /// Sprawdza stan pliku na serwerze i pyta o potwierdzenie (nic nie jest wysyłane automatycznie).
+    func requestSendBack(_ file: RemoteOpenedFile) {
+        guard let loc = RemoteLocation(url: file.remote) else { return }
+        Task {
+            let changed: Bool
+            do {
+                let provider = try await connections.provider(for: loc.connectionID)
+                changed = file.serverChanged(now: try await provider.stat(loc.path))
+            } catch {
+                connections.noteFailure(loc.connectionID, error)
+                alertMessage = "Nie można sprawdzić pliku na serwerze: \(ConnectionManager.networkError(error, secrets: []).localizedDescription)"
+                return
+            }
+            pendingSendBack = SendBackRequest(file: file, server: serverName(for: file.remote), path: loc.path.string, serverChanged: changed)
+        }
+    }
+
+    /// Wysyła kopię na miejsce pliku na serwerze: najpierw pod nazwą tymczasową, potem podmiana (stara wersja
+    /// jest trzymana jako zapas, dopóki nowa nie jest na miejscu; potem usuwana — na serwerze nie ma Kosza).
+    func confirmSendBack(_ r: SendBackRequest) {
+        pendingSendBack = nil
+        guard let folder = r.file.remoteFolder else { return }
+        var op = FileOperation(kind: .copy, sources: [r.file.local], destination: folder, conflictPolicy: .replace)
+        op.label = "Wysyłanie zmian: „\(r.file.name)” → \(r.server)"
+        pendingSendBacks[op.id] = r.file.id
+        operations.enqueue(op)
+    }
+
+    func sendBackFinished(_ job: OperationCenter.Job, fileID: UUID) {
+        guard job.state == .completed, let file = openedRemoteFiles.first(where: { $0.id == fileID }),
+              let loc = RemoteLocation(url: file.remote) else { return }
+        Task {
+            let local = await Task.detached(operation: { FileStamp.of(local: file.local) }).value
+            let remote = try? await connections.provider(for: loc.connectionID).stat(loc.path)
+            guard let idx = openedRemoteFiles.firstIndex(where: { $0.id == fileID }) else { return }
+            if let local { openedRemoteFiles[idx].localBaseline = local }
+            openedRemoteFiles[idx].remoteBaseline = remote.flatMap { e in e.size.map { FileStamp(size: $0, modified: e.modified) } }
+            modifiedRemoteFiles.remove(fileID)
+        }
+    }
+
+    // MARK: - Zamykanie
+
+    /// Kończy pracę z kopią. Niewysłane zmiany wymagają potwierdzenia; kopia trafia do Kosza (nie jest kasowana).
+    func closeRemoteFile(_ file: RemoteOpenedFile, confirmed: Bool = false) {
+        if !confirmed && modifiedRemoteFiles.contains(file.id) { pendingCloseRemote = file; return }
+        pendingCloseRemote = nil
+        openedRemoteFiles.removeAll { $0.id == file.id }
+        modifiedRemoteFiles.remove(file.id)
+        let folder = file.local.deletingLastPathComponent()
+        Task {
+            do { try await SystemTrasher().trash(folder) }
+            catch { alertMessage = "Nie udało się przenieść kopii do Kosza (została w \(folder.path)): \(error.localizedDescription)" }
+        }
+    }
+
+    // MARK: - Przerwane transfery
+
+    /// Sprząta niewznowione części pobrań starsze niż 7 dni (tylko pliki z prefiksem tymczasowym, w tle).
+    static func expirePartialTransfers() {
+        Task.detached(priority: .utility) {
+            for e in PartialTransfers.shared.expire() where e.direction == .download {
+                let url = URL(fileURLWithPath: e.part, isDirectory: false)
+                if url.lastPathComponent.hasPrefix(TempJournal.tempPrefix) { try? FileManager.default.removeItem(at: url) }
+            }
+        }
+    }
+}

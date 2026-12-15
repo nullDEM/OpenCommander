@@ -4,7 +4,7 @@ Lokalny, dwupanelowy menedżer plików na macOS (Swift, SwiftUI + AppKit). **Eta
 
 ## Polecenia
 ```bash
-swift test --scratch-path /tmp/oc-spm     # Core (207 XCTest + 26 Swift Testing) + Remote (87; SFTP/WebDAV/FTP/FTPS na serwerach lokalnych w procesie testowym)
+swift test --scratch-path /tmp/oc-spm     # Core (252 XCTest + 79 Swift Testing) + Remote (97; SFTP/WebDAV/FTP/FTPS na serwerach lokalnych w procesie testowym)
 xcodegen generate                          # po zmianie project.yml
 xcodebuild -project OpenCommander.xcodeproj -scheme OpenCommander -destination 'platform=macOS' -derivedDataPath /tmp/oc-dd build
 ```
@@ -26,9 +26,12 @@ Repo bywa w folderze iCloud (Documents): artefakty buildu trzymaj poza nim (`--s
 - Nie obiecuj cofania operacji ani atomowości. Postęp bajtowy tylko tam, gdzie jest naprawdę mierzony (callback `copyfile`); inaczej postęp w elementach. Prędkość i czas do końca to wygładzone szacunki, nie obietnice. Kopiowanie można przerwać w środku pliku — kopia tymczasowa jest wtedy usuwana, źródło nietknięte.
 - Testy: wyłącznie katalogi tymczasowe; Kosz tylko przez atrapę `Trashing`. Nie uruchamiaj aplikacji ani testów na prywatnych plikach właściciela.
 - Pliki tymczasowe zawsze przez `TempJournal`; sprzątanie wyłącznie plików z prefiksem `.opencommander-tmp-`, a `movedSource` przywracaj, nie kasuj.
-- Nie czytaj zawartości plików przy listowaniu; nie licz rozmiarów folderów/hashy bez akcji użytkownika.
+- Nie czytaj zawartości plików przy listowaniu; nie licz hashy bez akcji użytkownika. Rozmiary folderów: na żądanie albo na żywo, gdy włączone jest ustawienie **Rozmiary folderów na żywo** (decyzja właściciela, 2026-12-14): w tle, przerywalnie, tylko woluminy lokalne (nigdy serwery ani woluminy sieciowe).
 
 - Wysuwanie tylko jawnym działaniem użytkownika, tylko woluminów z `canEject`; nigdy dysku systemowego ani woluminu z aktywną operacją w kolejce. Testy wysuwania wyłącznie na własnym obrazie dysku (`hdiutil -nobrowse`).
+- Zmiana nazwy i końcowe przeniesienie przez `SafeRename` (`renamex_np(RENAME_EXCL)`), nigdy bezpośrednio `FileManager.moveItem`.
+- **Każda funkcja zmieniająca pliki** jest wymieniona w `DESTRUCTIVE_ACTIONS.md` razem z testami; inaczej `SourceAuditTests` zawodzi. Nowy test bezpieczeństwa = mutacja w `Tests/mutations.json`; sprawdzenie: `python3 Tools/mutate/mutate.py <słowo>` (nigdy równolegle z innym `swift test`).
+- Kod wątku głównego (widoki, `AppState`, `PanelState`) nie czeka na dysk: bez `standardizedFileURL` / `resolvingSymlinksInPath` (zamiast tego `PathSpelling`), `URL(fileURLWithPath:)` zawsze z `isDirectory:`, atrybuty czytane w `Task.detached` (pilnuje `SourceAuditTests`).
 
 ## Bezpieczne testowanie aplikacji (WAŻNE)
 Właściciel zwykle uruchamia aplikację sam (z Xcode, pod debuggerem). **Nigdy** nie używaj `pkill -x OpenCommander`, `defaults write/delete` na `org.opencommander.OpenCommander` ani wyszukiwania okna po nazwie procesu — dotykasz jego instancji, ustawień i danych (zrzut okna wybrany po nazwie procesu może przechwycić cudzy ekran).
@@ -42,7 +45,7 @@ Zakaz sieciowy został **zniesiony przez właściciela** dla: SFTP, FTP, FTPS (j
 - **Nie łącz się z prawdziwymi serwerami** właściciela ani publicznymi (testy wyłącznie na serwerach w procesie testowym na 127.0.0.1). Nie używaj prawdziwych haseł ani kluczy w testach.
 - **Nie implementuj SSH, TLS ani kryptografii** samodzielnie. TLS: zawsze weryfikacja certyfikatu i nazwy hosta; nigdy „akceptuj wszystko” (zaufanie można tylko *zawęzić*, np. `CAINFO` w testach). Zwykłe FTP i HTTP tylko po `allowInsecure`; FTPS nigdy nie spada po cichu do FTP.
 - **SSH:** nieznany klucz hosta → pytanie z odciskiem, zapis dopiero po akceptacji; zmieniony klucz → blokada bez pytania.
-- **Transfery:** tylko kopiowanie lokalne↔zdalne (bez przenoszenia i bez serwer→serwer); źródło lokalne nigdy nie jest usuwane; wysyłanie przez nazwę tymczasową `.opencommander-tmp-*` i weryfikację rozmiaru; pobieranie przez plik tymczasowy w `TempJournal`; nazwy z serwera niezaufane (path traversal, CR/LF); symlinków zdalnych nie rozwijamy; nie deklaruj wznawiania ani atomowości; po utracie połączenia nie ponawiaj automatycznie operacji destrukcyjnych (ponowienie = ręczne, od początku).
+- **Transfery:** tylko kopiowanie lokalne↔zdalne (bez przenoszenia i bez serwer→serwer); źródło lokalne nigdy nie jest usuwane; wysyłanie przez nazwę tymczasową `.opencommander-tmp-*` i weryfikację rozmiaru; pobieranie przez plik tymczasowy w `TempJournal`; nazwy z serwera niezaufane (path traversal, CR/LF); symlinków zdalnych nie rozwijamy; nie deklaruj atomowości; po utracie połączenia nie ponawiaj automatycznie operacji destrukcyjnych. Wznawianie istnieje tylko jako jawna akcja użytkownika („Wznów przerwane”) dla pojedynczych plików przerwanych zerwaniem połączenia lub przekroczeniem czasu i tylko po weryfikacji (rozmiar i data źródła bez zmian, zgodna zakładka 64 KiB; inaczej pozostałość jest usuwana, a plik idzie od początku); wszystko inne ponawia się od początku. Transfery równoległe otwierają dodatkowe połączenia z tymi samymi danymi i zawsze je zamykają. Pliki otwarte z serwera to kopie robocze; wysłanie z powrotem zawsze wymaga potwierdzenia.
 - **UI:** usuwanie zdalne to nie Kosz — osobne potwierdzenie z serwerem, ścieżką i liczbą elementów oraz informacją o nieodwracalności. Nie pokazuj funkcji, której dany serwer nie obsługuje.
 - **Testowanie aplikacji z połączeniami:** tylko w kopii z innym `CFBundleIdentifier` (jak niżej); serwer testowy: `OC_SERVE_SECONDS=300 swift test --filter SFTPIntegrationTests/testServeForManualUI` (127.0.0.1:2222). Zrzuty i kliknięcia wyłącznie w oknie własnej kopii (po PID).
 

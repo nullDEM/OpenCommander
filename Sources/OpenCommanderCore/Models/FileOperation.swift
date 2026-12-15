@@ -12,18 +12,29 @@ public struct FileOperation: Identifiable, Sendable {
     public let sources: [URL]
     /// Folder docelowy (dla kopiowania i przenoszenia).
     public let destination: URL?
+    /// Z góry podjęta decyzja dla konfliktów nazw (np. synchronizacja: „zastąp” — stara wersja trafia do Kosza).
+    /// `nil` — pytamy użytkownika.
+    public let conflictPolicy: ConflictResolution?
+    /// Jawna prośba użytkownika o wznowienie przerwanych transferów z serwerem (po weryfikacji). Bez niej
+    /// pozostałości po przerwanym transferze są sprzątane, a plik idzie od początku.
+    public let resume: Bool
+    /// Własny opis zadania (np. „Pobieranie do otwarcia”); `nil` — opis z rodzaju operacji.
+    public var label: String?
 
-    public init(kind: OperationKind, sources: [URL], destination: URL? = nil) {
+    public init(kind: OperationKind, sources: [URL], destination: URL? = nil, conflictPolicy: ConflictResolution? = nil, resume: Bool = false) {
         self.id = UUID()
         self.kind = kind
         self.sources = sources
         self.destination = destination
+        self.conflictPolicy = conflictPolicy
+        self.resume = resume
     }
 
     /// Czy operacja dotyczy zasobów zdalnych (źródło lub cel ma adres `ocremote://`).
     public var involvesRemote: Bool { sources.contains(where: \.isRemoteLocation) || (destination?.isRemoteLocation ?? false) }
 
     public var title: String {
+        if let label { return label }
         let n = Polish.items(sources.count)
         let dest = destination?.lastPathComponent ?? ""
         switch kind {
@@ -118,6 +129,11 @@ public struct OperationProgress: Equatable, Sendable {
     public var byteFraction: Double? {
         guard let total = totalBytes, total > 0 else { return nil }
         return min(1, Double(bytesDone) / Double(total))
+    }
+
+    /// Postęp 0…1 do ikony w Docku: w bajtach, a gdy ich nie znamy — w elementach.
+    public var fraction: Double {
+        byteFraction ?? min(1, Double(completedItems) / Double(max(totalItems, 1)))
     }
 }
 

@@ -14,6 +14,7 @@ struct JobRow: View, Equatable {
         a.job.id == b.job.id && a.job.state == b.job.state && a.job.progress == b.job.progress
             && a.job.bytesPerSecond == b.job.bytesPerSecond && a.job.startedAt == b.job.startedAt
             && a.job.finishedAt == b.job.finishedAt && a.job.report?.results.count == b.job.report?.results.count
+            && a.job.isPaused == b.job.isPaused && a.job.speedSamples == b.job.speedSamples
     }
 
     var body: some View {
@@ -23,6 +24,14 @@ struct JobRow: View, Equatable {
                 Text(job.operation.title).font(.callout).lineLimit(1)
                 Spacer()
                 Text(statusText).font(.caption).foregroundStyle(.secondary)
+                if !job.state.isFinished && job.canPause {
+                    Button { job.isPaused ? ops.resume(job.id) : ops.pause(job.id) } label: {
+                        Image(systemName: job.isPaused ? "play.circle" : "pause.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(job.isPaused ? "Wznów" : "Wstrzymaj (bieżący plik zatrzyma się w miejscu, a operacja będzie kontynuowana po wznowieniu)")
+                    .accessibilityLabel(job.isPaused ? "Wznów operację" : "Wstrzymaj operację")
+                }
                 if !job.state.isFinished {
                     Button { ops.cancel(job.id) } label: { Image(systemName: "xmark.circle") }
                         .buttonStyle(.borderless).help("Anuluj").accessibilityLabel("Anuluj operację")
@@ -57,18 +66,30 @@ struct JobRow: View, Equatable {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if job.state.isFinished, !report.failures.isEmpty, job.state != .cancelled {
-                    Button("Ponów nieudane od początku") { ops.retryFailed(job.id) }
-                        .font(.caption).buttonStyle(.link)
-                        .help("Ponawia tylko nieudane elementy, każdy od początku (bez wznawiania). Nic nie jest ponawiane automatycznie.")
+                    HStack(spacing: 12) {
+                        if resumable(report) {
+                            Button("Wznów przerwane") { ops.retryFailed(job.id, resume: true) }
+                                .help("Dokańcza przerwane transfery od miejsca przerwania — tylko gdy plik się nie zmienił (rozmiar, data i zgodność ostatnich bajtów). Inaczej plik idzie od początku.")
+                        }
+                        Button("Ponów nieudane od początku") { ops.retryFailed(job.id) }
+                            .help("Ponawia tylko nieudane elementy, każdy od początku (bez wznawiania). Nic nie jest ponawiane automatycznie.")
+                    }
+                    .font(.caption).buttonStyle(.link)
                 }
             }
         }
     }
 
+    /// Czy któryś nieudany element zostawił częściową kopię do wznowienia (rejestr jest w pamięci).
+    private func resumable(_ report: OperationReport) -> Bool {
+        job.operation.involvesRemote && report.failures.contains { PartialTransfers.shared.hasPartial(source: $0.0, destination: job.operation.destination) }
+    }
+
     /// Pasek na żywo: bajty (gdy mierzone), prędkość, upłynęły czas i szacowany czas do końca.
     private var progressSection: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
+                if job.speedSamples.count > 1 { SpeedChart(samples: job.speedSamples).frame(height: 30) }
                 if let fraction = job.progress.byteFraction {
                     ProgressView(value: fraction).controlSize(.small)
                         .accessibilityLabel("Postęp kopiowania")
@@ -98,6 +119,10 @@ struct JobRow: View, Equatable {
             if job.state == .running, let speed = job.bytesPerSecond, speed > 1 {
                 parts.append("\(ProgressFormat.bytes(Int64(speed)))/s")
             }
+        } else if job.progress.bytesDone > 0 {
+            // Całość nieznana (np. kilka elementów z serwera) — pokazujemy tylko to, co zmierzone.
+            parts.append(ProgressFormat.bytes(job.progress.bytesDone))
+            if job.state == .running, let speed = job.bytesPerSecond, speed > 1 { parts.append("\(ProgressFormat.bytes(Int64(speed)))/s") }
         }
         parts.append("czas: \(ProgressFormat.clock(job.elapsed(at: now)))")
         if job.state == .running, let eta = job.estimatedRemaining {
@@ -107,6 +132,7 @@ struct JobRow: View, Equatable {
     }
 
     private var statusText: String {
+        if job.isPaused && !job.state.isFinished { return "wstrzymano" }
         switch job.state {
         case .queued: return "w kolejce"
         case .running: return "\(job.progress.completedItems) z \(Polish.items(job.progress.totalItems))"
@@ -119,6 +145,7 @@ struct JobRow: View, Equatable {
     }
 
     private var icon: String {
+        if job.isPaused && !job.state.isFinished { return "pause.circle.fill" }
         switch job.state {
         case .queued: return "clock"
         case .running: return "arrow.triangle.2.circlepath"

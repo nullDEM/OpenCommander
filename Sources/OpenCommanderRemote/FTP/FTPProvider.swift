@@ -12,7 +12,9 @@ import OpenCommanderCore
 /// - Transfery binarne. Listing: preferowane MLSD; gdy serwer go nie ma — LIST (heurystyka, tylko formaty unixowy i DOS).
 /// - Hasło nie trafia do adresu URL ani do logów (przechwytujemy tylko odpowiedzi serwera).
 ///
-/// Ograniczenia: brak wznawiania; `stat` jest wyprowadzany z listingu katalogu nadrzędnego (FTP nie ma jednolitego `stat`);
+/// Wznawianie: REST (pobieranie, odczyt fragmentu przez zakres) i APPE (dopisywanie do części tymczasowej) — wołane tylko jawnie,
+/// po weryfikacji w silniku; serwer bez REST/APPE zgłosi błąd, a plik pójdzie od początku.
+/// Ograniczenia: `stat` jest wyprowadzany z listingu katalogu nadrzędnego (FTP nie ma jednolitego `stat`);
 /// czas modyfikacji z LIST bywa przybliżony; jedno połączenie, operacje szeregowo.
 public final class FTPProvider: FileProvider, @unchecked Sendable {
     private let profile: ConnectionProfile
@@ -31,6 +33,8 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
     public var capabilities: ProviderCapabilities {
         var c = ProviderCapabilities()
         c.reliableMetadata = lock.withLock { mlsd } != false   // po przejściu na LIST metadane są tylko heurystyczne
+        c.resume = true
+        c.resumeUpload = true
         return c
     }
 
@@ -250,6 +254,71 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
                 // Niekompletne pobranie (zerwanie bez błędu) nie może wyglądać na udane.
                 if let expected = h.infoOff(CURLINFO_CONTENT_LENGTH_DOWNLOAD_T), expected >= 0, expected != written { throw NetworkError.connectionLost }
             }
+        } catch { throw mapped(error, path: path.string) }
+    }
+
+    public func download(_ path: RemotePath, appendingTo localFile: URL, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try ensureConnected()
+        let handleOut = try FileHandle(forWritingTo: localFile)
+        defer { try? handleOut.close() }
+        try handleOut.truncate(atOffset: UInt64(offset))
+        try handleOut.seekToEnd()
+        let fileURL = url(for: path, directory: false)
+        do {
+            try await run { [self] h, token in
+                let op = CurlOperation(token: token)
+                op.onProgress = { progress(offset + $0) }
+                var written: Int64 = 0
+                op.sink = { buf in
+                    do { try handleOut.write(contentsOf: Data(buf)); written += Int64(buf.count); return true } catch { return false }
+                }
+                let rc = h.perform(op) { c in baseConfig(c); c.str(CURLOPT_URL, fileURL); c.off(CURLOPT_RESUME_FROM_LARGE, offset) }
+                try check(rc, op)
+                if let expected = h.infoOff(CURLINFO_CONTENT_LENGTH_DOWNLOAD_T), expected >= 0, expected != written { throw NetworkError.connectionLost }
+            }
+        } catch { throw mapped(error, path: path.string) }
+    }
+
+    public func read(_ path: RemotePath, offset: Int64, length: Int) async throws -> Data {
+        try ensureConnected()
+        guard length > 0 else { return Data() }
+        let fileURL = url(for: path, directory: false)
+        do {
+            return try await run { [self] h, token in
+                let op = CurlOperation(token: token)
+                var out = Data()
+                op.sink = { buf in out.append(contentsOf: buf); return out.count <= length }
+                let rc = h.perform(op) { c in baseConfig(c); c.str(CURLOPT_URL, fileURL); c.str(CURLOPT_RANGE, "\(offset)-\(offset + Int64(length) - 1)") }
+                // libcurl kończy transfer po zakresie; przerwanie po nadmiarowych danych też daje komplet tego, czego chcieliśmy.
+                if out.count >= length { return Data(out.prefix(length)) }
+                try check(rc, op)
+                return out
+            }
+        } catch { throw mapped(error, path: path.string) }
+    }
+
+    public func upload(from localFile: URL, appendingTo path: RemotePath, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        try ensureConnected()
+        let size = (try? FileManager.default.attributesOfItem(atPath: localFile.path)[.size] as? NSNumber)?.int64Value ?? 0
+        let input = try FileHandle(forReadingFrom: localFile)
+        defer { try? input.close() }
+        try input.seek(toOffset: UInt64(offset))
+        let fileURL = url(for: path, directory: false)
+        do {
+            try await run { [self] h, token in
+                let op = CurlOperation(token: token)
+                op.onProgress = { progress(offset + $0) }
+                op.source = { buf in
+                    guard let d = try? input.read(upToCount: buf.count), !d.isEmpty else { return 0 }
+                    d.copyBytes(to: buf); return d.count
+                }
+                let rc = h.perform(op) { c in
+                    baseConfig(c); c.str(CURLOPT_URL, fileURL)
+                    c.long(CURLOPT_UPLOAD, 1); c.long(CURLOPT_APPEND, 1); c.off(CURLOPT_INFILESIZE_LARGE, max(0, size - offset))
+                }
+                try check(rc, op)
+            }
+            queue.async { [self] in cache.removeValue(forKey: path.parent.string) }
         } catch { throw mapped(error, path: path.string) }
     }
 

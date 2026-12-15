@@ -20,13 +20,13 @@ struct PanelStatusBar: View {
             }
             .font(.caption).foregroundStyle(.secondary)
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(.bar)
+            .barBackground()
         }
         .accessibilityElement(children: .combine)
     }
 
     private var statusText: String {
-        let total = panel.isFiltering
+        let total = panel.isNarrowed
             ? "\(Polish.items(panel.visibleEntries.count)) z \(panel.entries.count) (filtr)"
             : Polish.items(panel.entries.count)
         guard !panel.selection.isEmpty else { return total }
@@ -35,7 +35,7 @@ struct PanelStatusBar: View {
         if sel.knownSize > 0 || sel.withUnknownSize == 0 {
             s += " · \(ProgressFormat.bytes(sel.knownSize))"
         }
-        if sel.withUnknownSize > 0 { s += " (rozmiary folderów nie są liczone)" }
+        if sel.withUnknownSize > 0 { s += panel.isMeasuringFolders ? " (liczę rozmiary folderów…)" : " (rozmiary folderów nie są liczone)" }
         return s
     }
 }

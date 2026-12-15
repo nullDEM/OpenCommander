@@ -13,7 +13,68 @@ final class AppState {
     let hostKeyPrompts = PromptQueue<HostKeyInfo, Bool>()
     let credentialPrompts = PromptQueue<CredentialPrompt, String?>()
     var pendingRemoteDelete: RemoteDeleteRequest?
-    @ObservationIgnored private let journal = TempJournal.default
+    @ObservationIgnored let journal = TempJournal.default
+    /// Rozmiary folderów liczone na żywo w panelach lokalnych (menu Widok). Włączone na prośbę właściciela.
+    var liveFolderSizes: Bool = UserDefaults.standard.object(forKey: AppState.liveSizesKey) as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(liveFolderSizes, forKey: Self.liveSizesKey)
+            for tab in allTabs { tab.liveFolderSizes = liveFolderSizes }
+        }
+    }
+    static let liveSizesKey = "OpenCommander.liveFolderSizes"
+    /// Panel, w którym pasek ścieżki jest w trybie wpisywania (⌘L, dwuklik w ścieżkę).
+    var editingPathSide: PanelSide?
+    /// Trwa praca na archiwum (pakowanie / rozpakowywanie) — opis do paska operacji.
+    var archiveActivity: String?
+    /// Panele pokazujące siatkę miniatur zamiast listy.
+    var iconViewSides: Set<PanelSide> = Set((UserDefaults.standard.stringArray(forKey: AppState.iconViewKey) ?? []).compactMap(PanelSide.init(rawValue:))) {
+        didSet { UserDefaults.standard.set(iconViewSides.map(\.rawValue), forKey: Self.iconViewKey) }
+    }
+    static let iconViewKey = "OpenCommander.iconViewSides"
+    /// Zakładka panelu bocznego: informacje albo podgląd na żywo.
+    var inspectorTab: InspectorTab = .info
+    /// Pasek klawiszy funkcyjnych na dole okna.
+    var showFunctionKeys: Bool = UserDefaults.standard.object(forKey: AppState.functionKeysKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showFunctionKeys, forKey: Self.functionKeysKey) }
+    }
+    static let functionKeysKey = "OpenCommander.functionKeyBar"
+    /// Motyw (menu Widok). Wygląd jasny/ciemny obejmuje całą aplikację: okna, arkusze i menu.
+    var theme: AppTheme = UserDefaults.standard.string(forKey: AppTheme.key).flatMap(AppTheme.init(rawValue:)) ?? .system {
+        didSet {
+            UserDefaults.standard.set(theme.rawValue, forKey: AppTheme.key)
+            NSApp.appearance = theme.appearance
+        }
+    }
+    /// Paski w kolumnie Rozmiar (największy widoczny element = pełny pasek).
+    var showSizeBars: Bool = UserDefaults.standard.object(forKey: AppState.sizeBarsKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showSizeBars, forKey: Self.sizeBarsKey) }
+    }
+    static let sizeBarsKey = "OpenCommander.sizeBars"
+    /// Zajętość woluminów (klucz: `VolumeInfo.id`), czytana w tle.
+    private(set) var volumeUsage: [String: VolumeUsage] = [:]
+    @ObservationIgnored private var usageReads: Set<String> = []
+    /// Program terminala (identyfikator pakietu) dla „Otwórz w Terminalu”.
+    var terminalApp: String = UserDefaults.standard.string(forKey: AppState.terminalKey) ?? "com.apple.Terminal" {
+        didSet { UserDefaults.standard.set(terminalApp, forKey: Self.terminalKey) }
+    }
+    static let terminalKey = "OpenCommander.terminalApp"
+    @ObservationIgnored var keyMonitor: Any?
+    /// Pliki z serwerów otwarte na tym Macu (kopie robocze) i te, których kopia zmieniła się od pobrania/wysłania.
+    var openedRemoteFiles: [RemoteOpenedFile] = []
+    var modifiedRemoteFiles: Set<UUID> = []
+    var pendingSendBack: SendBackRequest?
+    var pendingCloseRemote: RemoteOpenedFile?
+    @ObservationIgnored var pendingOpens: [UUID: PendingRemoteOpen] = [:]
+    @ObservationIgnored var pendingSendBacks: [UUID: UUID] = [:]
+    @ObservationIgnored var remoteWatchTask: Task<Void, Never>?
+    /// Ile plików z folderu przesyłać naraz (1 = po kolei). Każdy dodatkowy plik SFTP/FTP to osobne połączenie.
+    var parallelTransfers: Int = AppState.storedParallelTransfers {
+        didSet { UserDefaults.standard.set(parallelTransfers, forKey: "OpenCommander.parallelTransfers") }
+    }
+    nonisolated static var storedParallelTransfers: Int {
+        let v = UserDefaults.standard.integer(forKey: "OpenCommander.parallelTransfers")
+        return v == 0 ? 3 : min(max(v, 1), 4)
+    }
 
     var active: PanelSide = .left
     /// Który panel jest ukryty (najwyżej jeden). Ukryty panel zachowuje karty i lokalizację; wraca w tym samym stanie.
@@ -23,7 +84,7 @@ final class AppState {
     var sheet: ActiveSheet?
     var pendingTrash: [FileEntry] = []
     var alertMessage: String?
-    private(set) var volumes: [VolumeInfo] = Locations.mountedVolumes()
+    private(set) var volumes: [VolumeInfo] = Locations.mountedVolumes() { didSet { refreshVolumeUsage() } }
     /// Woluminy, które właśnie są wysuwane (spinner w pasku bocznym).
     private(set) var ejecting: Set<String> = []
     private(set) var workspaces: [Workspace]
@@ -46,7 +107,12 @@ final class AppState {
         RemoteModule.install(in: connections)
         self.connections = connections
         operations = OperationCenter(journal: journal, remote: RemoteTransferEngine(
-            providerFor: { id in try await connections.provider(for: id) }, journal: journal))
+            providerFor: { id in try await connections.provider(for: id) },
+            workerProviderFor: { id in try await connections.makeWorkerProvider(for: id) },
+            parallelism: { AppState.storedParallelTransfers },
+            partials: PartialTransfers.shared,
+            onInterruption: { id in await connections.noteFailure(id, NetworkError.connectionLost) },
+            journal: journal))
         showHidden = s.showHidden
         operationsExpanded = s.operationsExpanded
         favorites = s.favorites.map(Self.normalized)
@@ -64,7 +130,7 @@ final class AppState {
         func factory(_ side: PanelSide) -> (PanelSettings) -> PanelState {
             { settings in
                 let p = PanelState(side: side,
-                                   location: Locations.nearestExistingDirectory(URL(fileURLWithPath: settings.path)),
+                                   location: Locations.nearestExistingDirectory(URL(fileURLWithPath: settings.path, isDirectory: true)),
                                    sortKey: settings.sortKey, sortAscending: settings.sortAscending,
                                    showHidden: box.value?.showHidden ?? initialHidden)
                 p.remoteLister = { loc in try await connections.listing(loc) }
@@ -82,7 +148,9 @@ final class AppState {
         connections.credentialPrompt = { profile, kind in await credentials.ask(CredentialPrompt(profile: profile, kind: kind)) }
         operations.onJobFinished = { [weak self] job in self?.jobFinished(job) }
         reportLeftovers(journal.sweep())
+        Self.expirePartialTransfers()
         refreshFavoriteAvailability()
+        refreshVolumeUsage()
 
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
@@ -103,6 +171,19 @@ final class AppState {
             lines += r.leftBehind
         }
         alertMessage = lines.joined(separator: "\n")
+    }
+
+    /// Każdy wolumin osobno i najwyżej jeden odczyt naraz: nieodpowiadający dysk sieciowy nie blokuje pozostałych.
+    func refreshVolumeUsage() {
+        let ids = Set(volumes.map(\.id))
+        for id in volumeUsage.keys where !ids.contains(id) { volumeUsage[id] = nil }
+        for v in volumes where usageReads.insert(v.id).inserted {
+            Task {
+                let usage = await Task.detached(priority: .utility) { VolumeUsage.read(at: v.url) }.value
+                usageReads.remove(v.id)
+                if volumes.contains(where: { $0.id == v.id }), volumeUsage[v.id] != usage { volumeUsage[v.id] = usage }
+            }
+        }
     }
 
     // MARK: - Połączenia zdalne
@@ -139,6 +220,10 @@ final class AppState {
 
     func serverName(of url: URL) -> String? {
         url.remoteLocation.flatMap { connections.profile($0.connectionID)?.name }
+    }
+
+    func serverProfile(of url: URL) -> ConnectionProfile? {
+        url.remoteLocation.flatMap { connections.profile($0.connectionID) }
     }
 
     var anyPanelRemote: Bool { left.isRemote || right.isRemote }
@@ -274,7 +359,9 @@ final class AppState {
     // MARK: - Ulubione
 
     /// Jedna postać ścieżki (np. `/private/tmp` → `/tmp`), żeby ta sama lokalizacja nie dublowała się na listach.
-    private static func normalized(_ path: String) -> URL { URL(fileURLWithPath: path).standardizedFileURL }
+    private static func normalized(_ path: String) -> URL {
+        URL(fileURLWithPath: PathSpelling.standardizedPath(path), isDirectory: true)  // bez `stat` na wątku głównym
+    }
 
     func refreshFavoriteAvailability() {
         let paths = favorites.map(\.path)
@@ -288,15 +375,15 @@ final class AppState {
         }
     }
 
-    func isFavorite(_ url: URL) -> Bool { favorites.contains { $0.path == url.standardizedFileURL.path } }
+    func isFavorite(_ url: URL) -> Bool { let path = PathSpelling.standardizedPath(url.path); return favorites.contains { $0.path == path } }
 
     func addFavorite(_ url: URL) {
         guard !isFavorite(url) else { return }
-        favorites.append(url.standardizedFileURL); persist(); refreshFavoriteAvailability()
+        favorites.append(Self.normalized(url.path)); persist(); refreshFavoriteAvailability()
     }
 
     func removeFavorite(_ url: URL) {
-        let path = url.standardizedFileURL.path
+        let path = PathSpelling.standardizedPath(url.path)
         favorites.removeAll { $0.path == path }; persist(); refreshFavoriteAvailability()
     }
 
@@ -332,6 +419,9 @@ final class AppState {
     func refreshAll() { left.reload(); right.reload(); volumes = Locations.mountedVolumes(); refreshFavoriteAvailability() } // karty w tle odświeżają się przy wyborze
 
     private func jobFinished(_ job: OperationCenter.Job) {
+        OperationHistory.shared.record(OperationHistory.entry(for: job.operation, state: job.state, report: job.report))
+        if let open = pendingOpens.removeValue(forKey: job.id) { remoteOpenFinished(job, open) }
+        if let fileID = pendingSendBacks.removeValue(forKey: job.id) { sendBackFinished(job, fileID: fileID) }
         refreshAll()
         // Błędy mają być widoczne bez szukania — rozwiń obszar operacji.
         if job.state == .failed || job.state == .completedWithIssues { operationsExpanded = true }
@@ -344,10 +434,12 @@ final class AppState {
             panel.navigate(to: e.url)
             return
         }
+        if entries.count == 1, let e = entries.first, !panel.isRemote, isBrowsableArchive(e) {
+            sheet = .archive(e.url)   // archiwum jak folder: podgląd zawartości i bezpieczne rozpakowanie
+            return
+        }
         if panel.isRemote {
-            if entries.contains(where: { !$0.isNavigable }) {
-                alertMessage = "Plików z serwera nie otwiera się bezpośrednio. Skopiuj je do drugiego panelu (F5), a potem otwórz lokalnie."
-            }
+            openRemote(entries.filter { !$0.isNavigable }, editor: false)
             return
         }
         for e in entries where !e.isNavigable { NSWorkspace.shared.open(e.url) }

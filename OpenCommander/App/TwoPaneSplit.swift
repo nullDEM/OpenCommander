@@ -16,10 +16,11 @@ struct TwoPaneSplit<Left: View, Right: View>: View {
 
     var body: some View {
         TwoPaneLayout(offset: offset) {
-            if hidden != .left { left }
+            if hidden != .left { left.transition(.opacity) }
             if hidden == nil { handle }
-            if hidden != .right { right }
+            if hidden != .right { right.transition(.opacity) }
         }
+        .animation(Motion.standard, value: hidden)
     }
 
     private var handle: some View {

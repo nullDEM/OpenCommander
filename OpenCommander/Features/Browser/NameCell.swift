@@ -6,6 +6,8 @@ struct NameCell: View {
     let entry: FileEntry
     /// W wynikach wyszukiwania w podfolderach: folder, względem którego pokazujemy ścieżkę wyniku.
     var base: URL?
+    /// Tagi Findera elementu (kolorowe kropki za nazwą).
+    var tags: [String] = []
     /// Własna ikona pakietu (np. programu); do czasu załadowania widać ikonę typu.
     @State private var packageIcon: NSImage?
 
@@ -23,6 +25,7 @@ struct NameCell: View {
             if let sub = relativeFolder {
                 Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
             }
+            if !tags.isEmpty { TagDots(tags: tags) }
             if entry.isSymbolicLink {
                 Image(systemName: "arrow.turn.up.right").font(.caption).foregroundStyle(.secondary)
                     .help("Dowiązanie symboliczne")

@@ -37,3 +37,32 @@ final class DropPlannerTests: TempDirTestCase {
         XCTAssertEqual(DropPlanner.effectiveSources([root], destination: root), [])
     }
 }
+
+@MainActor
+final class WatchBeforeReadTests: TempDirTestCase {
+    /// Plik dodany w trakcie listowania (po odczycie, przed pokazaniem wyniku) musi się pojawić — obserwator działa
+    /// już podczas odczytu. Bez tego zmiana przepadała do następnego zdarzenia w folderze.
+    func testChangeDuringFirstReadIsNotLost() async throws {
+        let folder = root.appendingPathComponent("nowy folder")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let panel = PanelState(side: .left, location: root)
+        await panel.waitUntilIdle()
+        let calls = OSAllocatedCounter()
+        panel.localLister = { url, hidden in
+            let list = try DirectoryLister.listSync(url, showHidden: hidden)
+            if calls.next() == 1, url.lastPathComponent == "nowy folder" {
+                try Data("x".utf8).write(to: url.appendingPathComponent("w trakcie.txt"))  // zmiana po odczycie
+            }
+            return list
+        }
+        panel.navigate(to: folder)
+        await panel.waitUntilIdle()
+        for _ in 0..<40 where panel.entries.isEmpty { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(panel.entries.map(\.name), ["w trakcie.txt"])
+    }
+}
+
+final class OSAllocatedCounter: @unchecked Sendable {
+    private let lock = NSLock(); private var value = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; value += 1; return value }
+}

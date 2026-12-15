@@ -47,6 +47,31 @@ for n in ["flat_1k", "flat_10k", "flat_50k"] {
         lists[n] = e
     }
 }
+measure("listowanie flat_50k (FileManager, przed getattrlistbulk)", note: { "\($0.count) wpisów" }, {
+    (try? DirectoryLister.listSyncFoundation(dir("flat_50k"), showHidden: false)) ?? [] })
+
+// Zgodność listowania wsadowego (getattrlistbulk) z listowaniem przez FileManager — tylko metadane folderów systemowych
+// i danych benchmarku. Uruchom z filtrem „zgodność”.
+if only == "zgodność" {
+    func sig(_ e: FileEntry) -> String {
+        "\(e.url.path)|\(e.name)|d\(e.isDirectory)|l\(e.isSymbolicLink)|p\(e.isPackage)|h\(e.isHidden)|\(e.size.map(String.init) ?? "-")|\(e.modificationDate?.timeIntervalSince1970 ?? -1)|\(e.kind)|\(e.contentType?.identifier ?? "-")"
+    }
+    var bad = 0
+    for path in ["/", "/Applications", "/System/Applications", "/System/Library/CoreServices", "/Volumes", "/usr/bin",
+                 "/private/etc", "/Library/Fonts", root.path, dir("tree_a").path, dir("flat_1k").path] {
+        for hidden in [false, true] {
+            let u = URL(fileURLWithPath: path)
+            guard let a = try? DirectoryLister.listSync(u, showHidden: hidden).map(sig).sorted(),
+                  let b = try? DirectoryLister.listSyncFoundation(u, showHidden: hidden).map(sig).sorted() else { print("pominięto \(path)"); continue }
+            let diff = Set(a).symmetricDifference(b)
+            print("\(path) ukryte=\(hidden): \(a.count) vs \(b.count), różnic \(diff.count)")
+            for d in diff.sorted().prefix(10) { print("   ", Set(a).contains(d) ? "bulk:" : "fm:  ", d) }
+            bad += diff.count
+        }
+    }
+    print(bad == 0 ? "ZGODNE" : "RÓŻNICE: \(bad)")
+    exit(bad == 0 ? 0 : 1)
+}
 let big = try lists["flat_50k"] ?? DirectoryLister.listSync(dir("flat_50k"), showHidden: false)
 
 // 2. Sortowanie 50k (FileSorter.sorted — to samo, co zmiana kolumny sortowania)

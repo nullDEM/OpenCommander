@@ -29,12 +29,13 @@ final class TestSFTPServer: @unchecked Sendable {
     }
 
     static func start(root: URL, username: String = "ola", password: String = "tajne-haslo-123",
-                      hostKey: Curve25519.Signing.PrivateKey = .init(), port: Int? = nil) async throws -> TestSFTPServer {
+                      hostKey: Curve25519.Signing.PrivateKey = .init(), port: Int? = nil,
+                      hostKeys: [NIOSSHPrivateKey]? = nil, authorizedKey: NIOSSHPublicKey? = nil) async throws -> TestSFTPServer {
         let port = try port ?? freePort()
         let server = try await SSHServer.host(
             host: "127.0.0.1", port: port,
-            hostKeys: [NIOSSHPrivateKey(ed25519Key: hostKey)],
-            authenticationDelegate: PasswordAuth(username: username, password: password))
+            hostKeys: hostKeys ?? [NIOSSHPrivateKey(ed25519Key: hostKey)],
+            authenticationDelegate: PasswordAuth(username: username, password: password, authorizedKey: authorizedKey))
         server.enableSFTP(withDelegate: FSDelegate(root: root))
         return TestSFTPServer(root: root, port: port, username: username, password: password, hostKey: hostKey, server: server)
     }
@@ -53,10 +54,13 @@ final class TestSFTPServer: @unchecked Sendable {
 struct PasswordAuth: NIOSSHServerUserAuthenticationDelegate {
     let username: String
     let password: String
-    var supportedAuthenticationMethods: NIOSSHAvailableUserAuthenticationMethods { .password }
+    var authorizedKey: NIOSSHPublicKey? = nil
+    var supportedAuthenticationMethods: NIOSSHAvailableUserAuthenticationMethods { authorizedKey == nil ? .password : [.password, .publicKey] }
     func requestReceived(request: NIOSSHUserAuthenticationRequest, responsePromise: EventLoopPromise<NIOSSHUserAuthenticationOutcome>) {
         if case .password(let p) = request.request, request.username == username, p.password == password {
             responsePromise.succeed(.success)
+        } else if case .publicKey(let k) = request.request, request.username == username, let authorizedKey, k.publicKey == authorizedKey {
+            responsePromise.succeed(.success)   // podpis sprawdza NIOSSH przed wywołaniem delegata
         } else {
             responsePromise.succeed(.failure)
         }

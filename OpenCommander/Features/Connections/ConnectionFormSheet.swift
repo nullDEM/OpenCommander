@@ -23,7 +23,8 @@ struct ConnectionFormSheet: View {
     init(state: AppState, existing: ConnectionProfile?) {
         self.state = state
         self.existing = existing
-        let p = existing ?? ConnectionProfile(name: "", proto: RemoteModule.supportedProtocols.first ?? .sftp, initialPath: "")
+        let p = existing ?? ConnectionProfile(name: "", proto: RemoteModule.supportedProtocols.first ?? .sftp, initialPath: "",
+                                              colorName: ServerColor.suggested(for: state.connections.profiles).rawValue)
         _draft = State(initialValue: p)
         _portText = State(initialValue: String(p.port))
         _remember = State(initialValue: existing == nil || existing?.passwordRef != nil || existing?.passphraseRef != nil)
@@ -39,6 +40,7 @@ struct ConnectionFormSheet: View {
             Text(existing == nil ? "Nowe połączenie" : "Edytuj połączenie").font(.headline).padding([.top, .horizontal], 20).padding(.bottom, 8)
             Form {
                 TextField("Nazwa", text: $draft.name)
+                ServerColorPicker(profile: draft, colorName: $draft.colorName)
                 Picker("Protokół", selection: $draft.proto) {
                     ForEach(RemoteModule.supportedProtocols) { Text($0.title).tag($0) }
                 }
@@ -73,7 +75,7 @@ struct ConnectionFormSheet: View {
                     }
                     SecureField("Hasło do klucza", text: $passphrase,
                                 prompt: Text(hasSavedPassphrase ? "zapisane — zostaw puste, by nie zmieniać" : "puste, jeśli klucz nie ma hasła"))
-                    Text("Zapisywana jest tylko ścieżka do pliku. Obsługiwane klucze: Ed25519 i RSA w formacie OpenSSH.")
+                    Text("Zapisywana jest tylko ścieżka do pliku. Obsługiwane klucze: Ed25519 i RSA (OpenSSH), ECDSA (OpenSSH bez szyfrowania albo PEM / PKCS#8).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if draft.auth != .anonymous && !isWebDAV || draft.auth == .password {
@@ -141,7 +143,7 @@ struct ConnectionFormSheet: View {
     private func chooseKey() {
         let dialog = NSOpenPanel()
         dialog.canChooseFiles = true; dialog.canChooseDirectories = false; dialog.allowsMultipleSelection = false
-        dialog.directoryURL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".ssh")
+        dialog.directoryURL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent(".ssh", isDirectory: true)
         dialog.prompt = "Wybierz"; dialog.message = "Wybierz plik klucza prywatnego (zapisana zostanie tylko jego ścieżka)"
         if dialog.runModal() == .OK, let url = dialog.url { draft.keyFilePath = url.path }
     }

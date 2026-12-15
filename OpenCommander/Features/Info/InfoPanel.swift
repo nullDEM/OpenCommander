@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import OpenCommanderCore
 
 /// Panel informacji o zaznaczeniu aktywnego panelu. Rozmiary folderów liczone są wyłącznie na żądanie.
@@ -8,6 +9,8 @@ struct InfoPanel: View {
     @State private var measured: FolderSize?
     @State private var measuring = false
     @State private var measureTask: Task<Void, Never>?
+    /// Szczegóły zaznaczonego elementu (data utworzenia, uprawnienia, cel dowiązania) czytane w tle, nie w `body`.
+    @State private var details: EntryDetails?
 
     private var panel: PanelState { state.activePanel }
     private var selected: [FileEntry] { panel.selectedEntries }
@@ -24,8 +27,9 @@ struct InfoPanel: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(.background)
+        .panelBackground()
         .onChange(of: signature) { _, _ in resetMeasurement() }
+        .task(id: signature) { await loadDetails() }
         .accessibilityLabel("Panel informacji")
     }
 
@@ -53,23 +57,32 @@ struct InfoPanel: View {
     private func singleInfo(_ e: FileEntry) -> some View {
         // Wpis zdalny ma adres `ocremote://…`, ale jego `.path` wygląda jak ścieżka lokalna — nie wolno pytać o nią lokalnego dysku.
         let remote = e.url.isRemoteLocation
-        let attrs = remote ? [:] : ((try? FileManager.default.attributesOfItem(atPath: e.url.path)) ?? [:])
+        let info = details?.id == e.id ? details : nil
         return VStack(alignment: .leading, spacing: 10) {
             header(icon: e.isPackage ? NSWorkspace.shared.icon(forFile: e.url.path) : IconCache.typeIcon(for: e),
                    title: e.name, subtitle: e.kind)
+            if !remote && !e.isDirectory {
+                ThumbnailView(url: e.url, maxSize: 240)
+                if let px = info?.pixelSize { row("Wymiary", "\(px.0) × \(px.1) px") }
+            }
+            if let tags = panel.tags[e.id], !tags.isEmpty {
+                HStack { Text("Tagi").foregroundStyle(.secondary); Spacer(); TagDots(tags: tags); Text(tags.joined(separator: ", ")) }.font(.callout)
+            }
             if e.isSymbolicLink {
-                row("Dowiązanie do", remote ? "—" : ((try? FileManager.default.destinationOfSymbolicLink(atPath: e.url.path)) ?? "nieczytelne"))
+                row("Dowiązanie do", remote ? "—" : (info.map { $0.linkTarget ?? "nieczytelne" } ?? "…"))
             }
             if let size = e.size {
+                row("Rozmiar", "\(ProgressFormat.bytes(size)) (\(size.formatted()) B)")
+            } else if let size = panel.folderSizes[e.id], measured == nil {
                 row("Rozmiar", "\(ProgressFormat.bytes(size)) (\(size.formatted()) B)")
             } else if e.isDirectory && !e.isSymbolicLink && !remote {
                 sizeSection
             } else {
                 row("Rozmiar", "—")
             }
-            if let c = attrs[.creationDate] as? Date { row("Utworzono", c.formatted(date: .abbreviated, time: .shortened)) }
+            if let c = info?.created { row("Utworzono", c.formatted(date: .abbreviated, time: .shortened)) }
             if let m = e.modificationDate { row("Zmodyfikowano", m.formatted(date: .abbreviated, time: .shortened)) }
-            if let perm = attrs[.posixPermissions] as? NSNumber { row("Uprawnienia", String(perm.intValue, radix: 8)) }
+            if let perm = info?.permissions { row("Uprawnienia", String(perm, radix: 8)) }
             if e.isHidden { row("Ukryty", "tak") }
             pathRow(e.url.remoteLocation?.path.string ?? e.url.path)
             if !remote {
@@ -82,8 +95,8 @@ struct InfoPanel: View {
         let folders = selected.filter { $0.isDirectory && !$0.isSymbolicLink }
         return VStack(alignment: .leading, spacing: 10) {
             header(icon: NSWorkspace.shared.icon(for: .data), title: "Zaznaczono \(Polish.items(selected.count))", subtitle: nil)
-            row("Suma rozmiarów plików", ProgressFormat.bytes(panel.knownSelectedSize))
-            if !folders.isEmpty {
+            row(folders.allSatisfy({ panel.folderSizes[$0.id] != nil }) ? "Suma rozmiarów" : "Suma rozmiarów plików", ProgressFormat.bytes(panel.knownSelectedSize))
+            if !folders.isEmpty && !folders.allSatisfy({ panel.folderSizes[$0.id] != nil }) {
                 row("Foldery", "\(folders.count) — rozmiar nieobliczony")
                 if !panel.isRemote { sizeSection }
             }
@@ -167,4 +180,33 @@ struct InfoPanel: View {
             measuring = false
         }
     }
+
+    // MARK: Szczegóły w tle
+
+    struct EntryDetails: Sendable, Equatable {
+        let id: FileEntry.ID
+        let created: Date?
+        let permissions: Int?
+        let linkTarget: String?
+        var pixelSize: (Int, Int)?
+        static func == (a: EntryDetails, b: EntryDetails) -> Bool {
+            a.id == b.id && a.created == b.created && a.permissions == b.permissions && a.linkTarget == b.linkTarget
+                && a.pixelSize?.0 == b.pixelSize?.0 && a.pixelSize?.1 == b.pixelSize?.1
+        }
+    }
+
+    private func loadDetails() async {
+        guard selected.count == 1, let e = selected.first, !e.url.isRemoteLocation else { details = nil; return }
+        let id = e.id, path = e.url.path, isLink = e.isSymbolicLink
+        let isImage = e.contentType?.conforms(to: .image) ?? false
+        let loaded = await Task.detached(priority: .userInitiated) { () -> EntryDetails in
+            let attrs = (try? FileManager.default.attributesOfItem(atPath: path)) ?? [:]
+            return EntryDetails(id: id, created: attrs[.creationDate] as? Date,
+                                permissions: (attrs[.posixPermissions] as? NSNumber)?.intValue,
+                                linkTarget: isLink ? try? FileManager.default.destinationOfSymbolicLink(atPath: path) : nil,
+                                pixelSize: isImage ? ImageInfo.pixelSize(URL(fileURLWithPath: path, isDirectory: false)) : nil)
+        }.value
+        if !Task.isCancelled { details = loaded }
+    }
+
 }

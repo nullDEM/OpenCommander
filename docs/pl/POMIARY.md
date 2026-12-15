@@ -164,3 +164,44 @@ Start aplikacji z oboma panelami w `flat_50k` (Release, profil Time Profiler, po
 Autotest interfejsu (`OC_UI_SELFTEST=1`, 29 sprawdzeń) przechodzi w dwóch kolejnych przebiegach. Ręcznie do sprawdzenia: przeciąganie, Quick Look, akcje z menu kontekstowego, zapamiętywanie kolumn — lista w `MANUAL_TESTS.md`.
 
 Poprawki znalezione autotestem w trakcie pracy: aktywny panel przestawiany przez fokus nadany przy starcie; kliknięcia w komórkę nazwy przechwytywane przez SwiftUI (wiersz się nie zaznaczał); zapisane przez AppKit dodatkowe deskryptory sortowania.
+
+---
+
+# Etap 4 — listowanie wsadowe i rozwiązania przeniesione ze Strata Files
+
+Pomysły z repozytorium [Strata Files](https://github.com/cristipufu/strata-files) (MIT); kod napisany od nowa.
+
+**Listowanie przez `getattrlistbulk`** (`BulkDirectoryReader`): jedno wywołanie systemowe zwraca nazwy, typy, rozmiary,
+daty, flagi i prawa dostępu całej partii wpisów. Typ pliku ustalany z rozszerzenia (pamięć podręczna na rozszerzenie;
+bez rozszerzenia: plik wykonywalny albo „dane” z bitu `x`). Wpisy, których typu nie da się ustalić z samych atrybutów
+(dowiązania, aliasy, foldery z rozszerzeniem lub bitem pakietu, punkty montowania, nazwy z kropką na początku, pliki
+specjalne), czytane są dotychczasową ścieżką. Foldery z firmlinkami (`/`, `/usr`, `/System/Library`…) i każdy błąd →
+dotychczasowe listowanie przez `FileManager`.
+
+Zgodność sprawdzona pole po polu (URL, nazwa, folder/dowiązanie/pakiet/ukryty, rozmiar, data co do bitu, rodzaj, typ)
+na `/`, `/Applications`, `/System/Applications`, `/System/Library/CoreServices`, `/Volumes`, `/usr/bin`, `/private/etc`,
+`/Library/Fonts` i danych benchmarku, z ukrytymi i bez (`OCBench … zgodność`: ZGODNE), oraz w testach
+(`BulkDirectoryReaderTests`).
+
+| Pomiar (Release, ciepła pamięć podręczna, ten sam przebieg) | FileManager (etap 1) | **getattrlistbulk** | Przyspieszenie |
+|---|---:|---:|---:|
+| listowanie flat_50k | 783 ms | **296 ms** | 2,6× |
+| listowanie flat_10k | — | **54 ms** | — |
+| listowanie flat_1k | — | **5 ms** | — |
+
+Od pomiaru bazowego (4 744 ms) listowanie 50 000 plików przyspieszyło łącznie ~16×.
+
+Pozostały koszt (profil): budowa `FileEntry` z przygotowaniem nazwy do filtra (~25 %), `URL.appendingPathComponent`
+(~15 %), sam `getattrlistbulk` (~25 %).
+
+**Pozostałe przeniesione rozwiązania (bez wpływu na szybkość):**
+- `SafeRename` (`renamex_np(RENAME_EXCL)`): zmiana nazwy i końcowe przeniesienie nigdy nie nadpisują — także elementu,
+  który pojawił się po sprawdzeniu konfliktu.
+- `PathSpelling`: normalizacja ścieżek bez pytania dysku na wątku głównym (zamiast `standardizedFileURL`); panel
+  informacji i okno konfliktu czytają atrybuty w tle.
+- Obserwowanie folderu **przed** jego odczytem: zmiana zrobiona w trakcie listowania nie przepada.
+- **Naprawiony błąd znaleziony przy testach mutacyjnych:** `copyfile` w trybie rekurencyjnym pomijał plik, którego nie
+  umiał skopiować (np. nieczytelny), i zgłaszał sukces — przeniesienie folderu między woluminami usuwało wtedy źródło
+  razem z tym plikiem. Teraz każdy błąd kopiowania przerywa kopię, a źródło zostaje.
+- `DESTRUCTIVE_ACTIONS.md` + `SourceAuditTests` (audyt operacji niszczących i kodu wątku głównego) + testy mutacyjne
+  (`Tests/mutations.json`, `Tools/mutate/mutate.py`).

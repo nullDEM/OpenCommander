@@ -102,10 +102,11 @@ public enum LocalMapping {
     /// lub jest niedozwolona. Nazwy pochodzące z serwera są niezaufane.
     public static func url(for name: String, in root: URL) -> URL? {
         guard RemotePath.isValidName(name) else { return nil }
-        let candidate = root.appendingPathComponent(name)
-        let rootPath = root.standardizedFileURL.path
-        let candPath = candidate.standardizedFileURL.path
-        guard candPath.hasPrefix(rootPath.hasSuffix("/") ? rootPath : rootPath + "/") else { return nil }
+        let candidate = root.appendingPathComponent(name, isDirectory: false)
+        // Porównanie tekstowe bez `standardizedFileURL`: standaryzacja zdejmuje „/private” tylko z istniejących ścieżek,
+        // więc folder w /private/tmp i nieistniejący jeszcze plik w nim dawały różne prefiksy (fałszywa blokada).
+        let rootPath = root.path.hasSuffix("/") ? String(root.path.dropLast()) : root.path
+        guard candidate.path == rootPath + "/" + name, candidate.lastPathComponent == name else { return nil }
         return candidate
     }
 }

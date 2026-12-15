@@ -10,7 +10,7 @@ struct TabBar: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
                 ForEach(Array(tabs.tabs.enumerated()), id: \.element.id) { index, tab in
-                    TabItem(title: state.tabTitle(tab), path: tab.location.path,
+                    TabItem(title: state.tabTitle(tab), path: tab.location.path, serverColor: state.serverProfile(of: tab.location)?.color.style,
                             isSelected: index == tabs.activeIndex,
                             select: { state.selectTab(tabs.side, index) },
                             close: { state.closeTab(tabs.side, index) })
@@ -24,7 +24,7 @@ struct TabBar: View {
             .padding(.horizontal, 6).padding(.vertical, 3)
         }
         .frame(height: 30)
-        .background(.bar)
+        .barBackground()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Karty panelu")
     }

@@ -159,7 +159,7 @@ enum UISelfTest {
         // Filtr: tabela pokazuje tylko pasujące wpisy
         left.filterText = "Folder 1"
         await wait(0.8)
-        check(lt.numberOfRows == left.visibleEntries.count && lt.numberOfRows < 50, "filtr zawęża wiersze tabeli (\(lt.numberOfRows))")
+        check(lt.numberOfRows == left.visibleEntries.count && lt.numberOfRows < left.entries.count, "filtr zawęża wiersze tabeli (\(lt.numberOfRows) z \(left.entries.count))")
         left.filterText = ""
         await wait(0.8)
 
@@ -191,6 +191,26 @@ enum UISelfTest {
             menu?.update()
             let titles = menu?.items.map(\.title) ?? []
             check(titles.contains("Otwórz") && titles.contains { $0.contains("drugiego panelu") }, "menu kontekstowe wiersza (\(titles.prefix(4).joined(separator: ", "))…)")
+        }
+
+        // Płynność przewijania dużej listy z paskami rozmiaru i bez nich (układ i rysowanie jednej klatki).
+        if let big = tables(in: window).max(by: { $0.numberOfRows < $1.numberOfRows }), big.numberOfRows > 1000 {
+            let before = state.showSizeBars
+            for bars in [false, true, false, true] {
+                state.showSizeBars = bars
+                await wait(0.5)
+                var times: [Double] = []
+                for i in 0..<120 {
+                    let t = CACurrentMediaTime()
+                    big.scrollRowToVisible((i * 397) % big.numberOfRows)
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    window.displayIfNeeded()
+                    times.append((CACurrentMediaTime() - t) * 1000)
+                }
+                times.sort()
+                print(String(format: "  · przewijanie %d wierszy, paski %@: mediana %.1f ms, 95%% %.1f ms", big.numberOfRows, bars ? "tak" : "nie", times[60], times[114]))
+            }
+            state.showSizeBars = before
         }
     }
 }

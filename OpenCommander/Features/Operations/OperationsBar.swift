@@ -8,12 +8,21 @@ struct OperationsBar: View {
 
     var body: some View {
         let ops = state.operations
+        if let activity = state.archiveActivity {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(activity).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .barBackground()
+        }
         if !ops.jobs.isEmpty {
             VStack(spacing: 0) {
                 Divider()
                 HStack {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.15)) { state.operationsExpanded.toggle() }
+                        withAnimation(Motion.standard) { state.operationsExpanded.toggle() }
                     } label: {
                         Label("Operacje (\(ops.jobs.count))", systemImage: state.operationsExpanded ? "chevron.down" : "chevron.right")
                             .font(.caption.weight(.semibold))
@@ -35,14 +44,17 @@ struct OperationsBar: View {
                                 JobRow(job: job, ops: ops).equatable()
                                     .padding(8)
                                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
+                                    .transition(.move(edge: .top).combined(with: .opacity))
                             }
                         }
                         .padding(.horizontal, 10).padding(.bottom, 8)
+                        .animation(Motion.standard, value: ops.jobs.map(\.id))
                     }
                     .frame(maxHeight: 190)
                 }
             }
-            .background(.bar)
+            .barBackground()
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 }

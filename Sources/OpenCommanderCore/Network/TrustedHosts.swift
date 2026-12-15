@@ -13,7 +13,7 @@ public struct TrustedHosts: Codable, Equatable, Sendable {
         public let trustedAt: Date
     }
 
-    public private(set) var entries: [Entry] = []
+    public internal(set) var entries: [Entry] = []
     public init() {}
 
     public enum Verdict: Equatable, Sendable {

@@ -14,12 +14,14 @@ public enum VolumeEjector {
     }
 
     /// Wysuwa wolumin poza głównym wątkiem. Rzuca `OperationError`, gdy system odmówi (np. wolumin zajęty).
-    public static func eject(_ volume: VolumeInfo) async throws {
+    /// `unmount` — samo wysunięcie (podmieniane w testach, żeby sprawdzić, że odmowa zapada przed nim).
+    public static func eject(_ volume: VolumeInfo,
+                             unmount: @escaping @Sendable (URL) throws -> Void = { try NSWorkspace.shared.unmountAndEjectDevice(at: $0) }) async throws {
         guard volume.canEject else {
             throw OperationError.ejectFailed(name: volume.name, reason: "ten wolumin nie może zostać wysunięty z aplikacji.")
         }
         let url = volume.url
-        let task = Task.detached { try NSWorkspace.shared.unmountAndEjectDevice(at: url) }
+        let task = Task.detached { try unmount(url) }
         do {
             try await task.value
         } catch {

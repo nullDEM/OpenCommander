@@ -73,6 +73,7 @@ final class TestFTPServer: @unchecked Sendable {
         var loggedIn = false, userOK = false
         var cwd = "/"
         var rnfr: URL?
+        var restOffset = 0
         var dataListener: NWListener?
         var dataConn: NWConnection?
         var pending: ((NWConnection) -> Void)?
@@ -155,8 +156,16 @@ final class TestFTPServer: @unchecked Sendable {
                 guard fm.fileExists(atPath: r.url.path, isDirectory: &isDir), isDir.boolValue else { reply("550 No such directory"); return }
                 let text = listing(r.url, mlsd: cmd == "MLSD")
                 transfer { conn in self.sendThenClose(conn, Data(text.utf8)) }
+            case "REST":
+                guard let n = Int(arg), n >= 0 else { reply("501 Bad offset"); return }
+                restOffset = n; reply("350 Restarting at \(n)")
+            case "ABOR": reply("226 Abort successful")
+            case "APPE":
+                guard let r = resolve(arg), fm.fileExists(atPath: r.url.path) else { reply("550 Cannot append"); return }
+                transfer { conn in self.receive(conn, into: r.url, append: true) }
             case "RETR":
-                guard let r = resolve(arg), let data = try? Data(contentsOf: r.url) else { reply("550 No such file"); return }
+                guard let r = resolve(arg), let all = try? Data(contentsOf: r.url) else { reply("550 No such file"); return }
+                let data = all.dropFirst(min(restOffset, all.count)); restOffset = 0
                 transfer { conn in
                     if self.server.truncateRetr {
                         conn.send(content: data.prefix(data.count / 2), completion: .contentProcessed { _ in self.close() })
@@ -237,16 +246,21 @@ final class TestFTPServer: @unchecked Sendable {
             })
         }
 
-        func receive(_ conn: NWConnection, into url: URL, _ acc: Data = Data()) {
+        func receive(_ conn: NWConnection, into url: URL, append: Bool = false, _ acc: Data = Data()) {
             conn.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { [weak self] data, _, done, error in
                 guard let self else { return }
                 var buf = acc; if let data { buf.append(data) }
                 if let limit = self.server.dropStorAfterBytes, buf.count >= limit { self.close(); return }
                 if done || error != nil {
-                    if error == nil, (try? buf.write(to: url)) != nil { self.reply("226 Transfer complete") } else { self.reply("426 Transfer aborted") }
+                    let ok: Bool
+                    if append, let h = try? FileHandle(forWritingTo: url) {
+                        ok = error == nil && (try? h.seekToEnd()) != nil && (try? h.write(contentsOf: buf)) != nil
+                        try? h.close()
+                    } else { ok = error == nil && (try? buf.write(to: url)) != nil }
+                    if ok { self.reply("226 Transfer complete") } else { self.reply("426 Transfer aborted") }
                     conn.cancel(); return
                 }
-                self.receive(conn, into: url, buf)
+                self.receive(conn, into: url, append: append, buf)
             }
         }
     }

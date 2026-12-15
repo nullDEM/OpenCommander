@@ -1,4 +1,5 @@
 import SwiftUI
+import OpenCommanderCore
 
 struct AppCommands: Commands {
     @Bindable var state: AppState
@@ -57,6 +58,12 @@ struct AppCommands: Commands {
             }
             Divider()
             Button("Zaufane serwery SSH…") { state.sheet = .trustedHosts }.disabled(state.isBusyWithDialog)
+            Button("Importuj zaufanie z known_hosts…") { state.sheet = .importKnownHosts }.disabled(state.isBusyWithDialog)
+            Divider()
+            Picker("Równoległe transfery", selection: $state.parallelTransfers) {
+                Text("1 (po kolei)").tag(1)
+                ForEach(2...4, id: \.self) { Text("\($0) pliki naraz").tag($0) }
+            }
         }
         CommandMenu("Karty") {
             Button("Nowa karta") { state.newTab() }
@@ -111,8 +118,32 @@ struct AppCommands: Commands {
             Button("Kopiuj ścieżkę") { state.copyPathToPasteboard() }
                 .keyboardShortcut("c", modifiers: [.command, .option])
                 .disabled(state.isBusyWithDialog)
+            Menu("Kopiuj ścieżkę jako") {
+                ForEach(PathFormat.allCases) { f in Button(f.title) { state.copyPaths(f) } }
+            }
+            Button("Edytuj") { state.editSelection() }
+                .keyboardShortcut(fKey(4), modifiers: [])
+                .disabled(state.isBusyWithDialog || state.activePanel.isRemote || state.activePanel.selection.isEmpty)
+            Button("Otwórz w Terminalu") { state.openTerminal() }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+                .disabled(state.isBusyWithDialog || state.activePanel.isRemote)
+            Picker("Program terminala", selection: $state.terminalApp) {
+                ForEach(state.installedTerminals, id: \.id) { Text($0.name).tag($0.id) }
+            }
+            Divider()
+            Button("Spakuj do ZIP") { state.compressSelection() }
+                .disabled(state.activePanel.isRemote || state.activePanel.selection.isEmpty || state.archiveActivity != nil)
+            Button("Rozpakuj tutaj") { state.extractSelection(toOtherPanel: false) }
+                .disabled(state.activePanel.isRemote || !state.activePanel.selectedEntries.contains { ArchiveTool.isArchive($0.url) })
+            if state.isTrash(state.activePanel) {
+                Button("Odłóż z powrotem") { state.putBack(state.activePanel.selectedEntries) }
+                    .disabled(state.activePanel.selectedEntries.isEmpty)
+            }
         }
         CommandMenu("Narzędzia") {
+            Button("Paleta poleceń…") { state.requestPalette() }
+                .keyboardShortcut("k", modifiers: .command)
+            Divider()
             Button("Zmień nazwy zaznaczonych…") { state.requestBatchRename() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(state.isBusyWithDialog || state.activePanel.selection.isEmpty)
@@ -120,6 +151,12 @@ struct AppCommands: Commands {
                 .keyboardShortcut("k", modifiers: [.command, .shift])
                 .disabled(state.isBusyWithDialog || state.panelVisibility.isSinglePanel || state.left.location == state.right.location)
             Button("Znajdź duplikaty w tym folderze…") { state.requestDuplicates() }
+            Button("Historia operacji…") { state.sheet = .history }
+                .keyboardShortcut("y", modifiers: .command)
+                .disabled(state.isBusyWithDialog)
+            Button("Mapa zajętości dysku…") { state.requestDiskUsage() }
+                .keyboardShortcut("u", modifiers: [.command, .option])
+                .disabled(state.activePanel.isRemote)
                 .disabled(state.isBusyWithDialog)
         }
         CommandMenu("Widok") {
@@ -133,6 +170,19 @@ struct AppCommands: Commands {
                 .keyboardShortcut("i", modifiers: .command)
             Toggle("Pokaż pliki ukryte", isOn: $state.showHiddenFiles)
                 .keyboardShortcut(".", modifiers: [.command, .shift])
+            Toggle("Rozmiary folderów na żywo", isOn: $state.liveFolderSizes)
+            Divider()
+            Button("Jako lista") { state.setIconView(false) }
+                .keyboardShortcut("1", modifiers: .command)
+            Button("Jako ikony") { state.setIconView(true) }
+                .keyboardShortcut("2", modifiers: .command)
+            Button(state.showInspector && state.inspectorTab == .preview ? "Ukryj podgląd" : "Panel podglądu") { state.togglePreview() }
+                .keyboardShortcut(fKey(3), modifiers: [])
+            Toggle("Pasek klawiszy F", isOn: $state.showFunctionKeys)
+            Toggle("Paski rozmiaru", isOn: $state.showSizeBars)
+            Picker("Motyw", selection: $state.theme) {
+                ForEach(AppTheme.allCases) { Text($0.title).tag($0) }
+            }
             Divider()
             Toggle("Lewy panel", isOn: $state.showsLeftPanel)
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
@@ -147,6 +197,11 @@ struct AppCommands: Commands {
             }
         }
         CommandMenu("Przejdź") {
+            Button("Wpisz ścieżkę…") { state.beginPathEditing() }
+                .keyboardShortcut("l", modifiers: .command)
+                .disabled(state.activePanel.isRemote || state.isBusyWithDialog)
+            Button("Kosz") { state.openTrash() }
+            Divider()
             Button("Folder nadrzędny") { state.activePanel.goUp() }
                 .keyboardShortcut(.upArrow, modifiers: .command)
                 .disabled(state.isBusyWithDialog || !state.activePanel.canGoUp)

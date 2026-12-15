@@ -7,11 +7,15 @@ public protocol Trashing: Sendable {
 }
 
 public struct SystemTrasher: Trashing {
-    public init() {}
+    /// Rejestr do „Odłóż z powrotem” (`nil` — bez zapisu).
+    let ledger: TrashLedger?
+    public init(ledger: TrashLedger? = .shared) { self.ledger = ledger }
 
     public func trash(_ url: URL) async throws {
         do {
-            try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            var resulting: NSURL?
+            try FileManager.default.trashItem(at: url, resultingItemURL: &resulting)
+            if let resulting = resulting as URL? { ledger?.record(trashed: resulting, original: url) }
         } catch {
             // Przy odmowie dostępu (np. plik z `com.apple.macl` na Pulpicie iCloud) próbujemy dalszych dróg systemowych;
             // gdy wszystkie zawiodą, zgłaszamy pierwotny błąd. Inne błędy (np. brak pliku) nie są ponawiane.
@@ -115,7 +119,10 @@ public struct FileOperationEngine: Sendable {
 
     public func run(_ op: FileOperation,
                     conflictHandler: @escaping ConflictHandler = { _ in ConflictDecision(.skip) },
-                    progress: @escaping ProgressHandler = { _ in }) async -> OperationReport {
+                    progress: @escaping ProgressHandler = { _ in },
+                    pause: PauseGate? = nil) async -> OperationReport {
+        let conflictHandler: ConflictHandler = op.conflictPolicy.map { policy in { _ in ConflictDecision(policy, applyToAll: true) } }
+            ?? conflictHandler
         if op.involvesRemote || op.kind == .delete {
             guard let remote else {
                 return OperationReport(results: op.sources.map {
@@ -134,6 +141,7 @@ public struct FileOperationEngine: Sendable {
 
         for (index, source) in op.sources.enumerated() {
             reporter.begin(index: index, name: source.lastPathComponent, size: op.kind == .trash ? 0 : sizes[index])
+            await pause?.waitWhilePaused()
             // Anulowanie sprawdzamy tuż przed pracą nad elementem.
             if Task.isCancelled {
                 results += op.sources[index...].map { ItemResult(source: $0, outcome: .cancelled) }
@@ -148,7 +156,7 @@ public struct FileOperationEngine: Sendable {
             case .copy, .move:
                 if let dest = op.destination {
                     outcome = await transfer(source, kind: op.kind, into: dest, handler: conflictHandler,
-                                             sticky: &sticky, reporter: reporter)
+                                             sticky: &sticky, reporter: reporter, pause: pause)
                 } else {
                     outcome = .failed(.destinationUnavailable("?"))
                 }
@@ -178,7 +186,7 @@ public struct FileOperationEngine: Sendable {
     /// `copyfile` blokuje wątek przez cały czas kopiowania dużego pliku, więc nie robimy tego na wątku puli współbieżności
     /// (zajęty wątek puli opóźniałby listowanie i inne zadania). Anulowanie przekazujemy jawną flagą, bo poza zadaniem
     /// `Task.isCancelled` jest zawsze fałszem.
-    private func copyOffPool(from source: URL, to tmp: URL, reporter: ProgressReporter) async throws {
+    private func copyOffPool(from source: URL, to tmp: URL, reporter: ProgressReporter, pause: PauseGate?) async throws {
         let flag = CancelFlag()
         let sink = ReporterBox(reporter)
         let clone = allowClone
@@ -186,7 +194,7 @@ public struct FileOperationEngine: Sendable {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
                 DispatchQueue.global(qos: .userInitiated).async {
                     do {
-                        try FileCopier.copy(from: source, to: tmp, allowClone: clone, isCancelled: { flag.isSet }) { sink.reporter.itemBytes($0) }
+                        try FileCopier.copy(from: source, to: tmp, allowClone: clone, isCancelled: { flag.isSet }, pause: pause) { sink.reporter.itemBytes($0) }
                         cont.resume()
                     } catch {
                         cont.resume(throwing: error)
@@ -211,7 +219,7 @@ public struct FileOperationEngine: Sendable {
 
     private func transfer(_ source: URL, kind: OperationKind, into destDir: URL,
                           handler: ConflictHandler, sticky: inout ConflictResolution?,
-                          reporter: ProgressReporter) async -> ItemOutcome {
+                          reporter: ProgressReporter, pause: PauseGate? = nil) async -> ItemOutcome {
         let fm = FileManager.default
         let name = source.lastPathComponent
         guard let attrs = try? fm.attributesOfItem(atPath: source.path) else { return .failed(.sourceMissing(name)) }
@@ -263,14 +271,14 @@ public struct FileOperationEngine: Sendable {
 
         // Rollback dotyczy wyłącznie naszego pliku tymczasowego.
         func rollback() {
-            if renameBased { try? fm.moveItem(at: tmp, to: source) } else { try? fm.removeItem(at: tmp) }
+            if renameBased { try? SafeRename.move(tmp, to: source) } else { try? fm.removeItem(at: tmp) }
         }
 
         do {
             if renameBased {
-                try fm.moveItem(at: source, to: tmp)
+                try SafeRename.move(source, to: tmp)
             } else {
-                try await copyOffPool(from: source, to: tmp, reporter: reporter)
+                try await copyOffPool(from: source, to: tmp, reporter: reporter, pause: pause)
             }
         } catch is CancellationError {
             try? fm.removeItem(at: tmp) // przerwana kopia: sprzątamy tylko własny plik tymczasowy
@@ -288,7 +296,7 @@ public struct FileOperationEngine: Sendable {
         }
 
         do {
-            try fm.moveItem(at: tmp, to: finalTarget)
+            try SafeRename.move(tmp, to: finalTarget)
         } catch {
             rollback()
             let base = OperationError.map(error, item: name)

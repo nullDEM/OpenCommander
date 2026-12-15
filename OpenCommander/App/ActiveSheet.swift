@@ -11,6 +11,11 @@ enum ActiveSheet: Identifiable {
     case connections
     case editConnection(ConnectionProfile?)
     case trustedHosts
+    case palette
+    case diskUsage(URL)
+    case archive(URL)
+    case history
+    case importKnownHosts
 
     var id: String {
         switch self {
@@ -21,6 +26,11 @@ enum ActiveSheet: Identifiable {
         case .connections: return "connections"
         case .editConnection(let p): return "edit-\(p?.id.uuidString ?? "new")"
         case .trustedHosts: return "trustedHosts"
+        case .palette: return "palette"
+        case .history: return "history"
+        case .importKnownHosts: return "importKnownHosts"
+        case .diskUsage(let u): return "disk-\(u.path)"
+        case .archive(let u): return "archive-\(u.path)"
         case .newFolder: return "newFolder"
         case .rename(let e): return "rename-\(e.id)"
         }

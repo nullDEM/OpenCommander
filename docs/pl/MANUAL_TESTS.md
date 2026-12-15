@@ -98,3 +98,43 @@ Użyj serwera, którego nie używasz do niczego ważnego (np. `OC_SERVE_SECONDS=
 - [ ] Odłączenie serwera (wyłączenie, Wi-Fi) w trakcie transferu: operacja kończy się błędem z przyciskiem „Ponów nieudane od początku”; po przywróceniu serwera ponowienie działa i następna akcja łączy ponownie.
 - [ ] Menu kontekstowe zdalnego elementu nie ma „Pokaż w Finderze”, Quick Look ani ulubionych; Spacja nic nie robi; dwuklik pliku wyjaśnia, że trzeba go skopiować.
 - [ ] Usunięcie profilu: pytanie, czy usunąć sekrety z Keychain; po „tylko profil” hasło zostaje w Keychain (Dostęp do pęku kluczy → wpisy usługi `org.opencommander.OpenCommander.connections`).
+
+## Funkcje ze Strata Files (ścieżka, paleta, rozmiary, archiwa, synchronizacja, Kosz, tagi)
+- [ ] **⌘L** lub dwuklik w ścieżkę: pole pokazuje bieżącą ścieżkę; pisanie daje podpowiedzi folderów; ↓ / Tab / Return / Esc działają jak opisano; zła ścieżka — dźwięk i czerwona ramka.
+- [ ] **⌘K**: paleta znajduje polecenia i foldery po kilku literach; niedostępne polecenia są przygaszone; Return wykonuje, Esc zamyka.
+- [ ] **Widok → Rozmiary folderów na żywo**: po chwili rozmiary folderów pojawiają się w kolumnie Rozmiar; sortowanie po rozmiarze uwzględnia foldery; wyłączenie je czyści; panel serwera nigdy nie liczy.
+- [ ] **⌥⌘U** mapa zajętości: klik w folder wchodzi głębiej, „W górę” wraca; lista największych plików pokazuje plik w panelu.
+- [ ] Konflikt dwóch plików tekstowych: widać oba podglądy i listę zmienionych linii; obrazy mają miniatury.
+- [ ] Kopiowanie dużego folderu: przycisk pauzy zatrzymuje postęp (także w środku dużego pliku), wznowienie kontynuuje; anulowanie podczas pauzy zostawia źródło nietknięte.
+- [ ] ⇧⌘K → synchronizacja: plan pokazuje → / ← / Kosz / pominięte; tryb lustra wysyła nadmiarowe elementy do Kosza, nigdy nie usuwa.
+- [ ] Dwuklik w ZIP: widać zawartość; „Rozpakuj tutaj” tworzy nowy element o wolnej nazwie; menu „Spakuj do ZIP” tworzy `nazwa.zip` / `Archiwum.zip`.
+- [ ] **Kosz** w pasku bocznym: element wyrzucony z OpenCommandera da się odłożyć z powrotem; gdy nazwa jest zajęta, nic nie jest nadpisywane (lista Kosza wymaga pełnego dostępu do dysku).
+- [ ] Menu **Tagi**: kolorowa kropka pojawia się na liście i w Finderze; `tag:` w filtrze pokazuje otagowane.
+
+## Widok listy / ikon, podgląd, historia, szukanie, Terminal, klawisze F
+- [ ] ⌘2 pokazuje miniatury w aktywnym panelu (zdjęcia, PDF); działają klik, ⌘-klik, ⇧-klik, strzałki, Return, Spacja i menu podręczne; ⌘1 wraca; wybór przetrwa ponowne uruchomienie.
+- [ ] F3: panel podglądu podąża za zaznaczeniem — kod jest kolorowany, Markdown sformatowany, zdjęcia i PDF widoczne; ponowne F3 zamyka.
+- [ ] F4 otwiera plik tekstowy w domyślnym edytorze; F7 pyta o nazwę nowego folderu; F8 pyta przed przeniesieniem do Kosza (na wielu klawiaturach Maca z fn).
+- [ ] Pasek filtra → ikona dokumentu szuka w treści przez Spotlight (tylko zindeksowane woluminy); menu suwaków filtruje po rodzaju, dacie i rozmiarze.
+- [ ] ⌘Y pokazuje ostatnie operacje z wynikiem; „Pokaż źródło / cel” otwiera folder; wyczyszczenie usuwa tylko historię.
+- [ ] ⌥⌘T otwiera wybrany terminal w folderze; „Kopiuj ścieżkę jako” wstawia do schowka oczekiwany tekst.
+
+## Pliki z serwerów, transfery równoległe, wznawianie, klucze (na własnym serwerze testowym)
+Automatycznie sprawdzone tylko na testowym serwerze SFTP w procesie testów (samotest UI) i w testach protokołów; to wymaga prawdziwego serwera.
+- [ ] Dwuklik w pliku na serwerze: pobiera się i otwiera; po zapisaniu pasek pokazuje „Zmieniono kopię”; **Wyślij na serwer…** podaje serwer i ścieżkę; plik na serwerze zmienia się dopiero po potwierdzeniu.
+- [ ] Zmień w międzyczasie plik na serwerze: wysłanie ostrzega, że plik na serwerze się zmienił; Anuluj zostawia go nietkniętym.
+- [ ] Zamknięcie kopii z niewysłanymi zmianami pyta najpierw; zamknięta kopia trafia do Kosza.
+- [ ] Pobierz folder z wieloma plikami przy *Równoległe transfery* = 3: serwer widzi do 3 sesji w trakcie i żadnej po; przy 1 pliki idą po kolei.
+- [ ] Odłącz sieć (albo zatrzymaj serwer) w środku dużego pliku: zadanie zgłasza przerwanie i proponuje **Wznów przerwane**; po ponownym połączeniu kontynuuje od miejsca przerwania, a wynik zgadza się ze źródłem (porównaj sumę kontrolną ręcznie).
+- [ ] Zmień plik źródłowy przed wznowieniem: transfer zaczyna się od początku zamiast kontynuować.
+- [ ] Anuluj transfer: brak **Wznów przerwane**, brak `.opencommander-tmp-*` na serwerze i lokalnie.
+- [ ] Zaloguj się kluczem ECDSA (`ssh-keygen -t ecdsa -b 256/384/521`); zaszyfrowany klucz ECDSA w formacie OpenSSH jest odrzucany z podpowiedzią.
+- [ ] *Importuj zaufanie z known_hosts…* na kopii własnego `known_hosts`: zahaszowane wiersze są wypisane jako pominięte; po imporcie pierwsze połączenie z tym hostem nie pyta o klucz.
+
+## Wygląd: motywy, paski rozmiaru, kolory serwerów, Dock
+- [ ] Widok → Motyw: każdy motyw zmienia panele, pasek boczny, pasek narzędzi, arkusze i menu; „Systemowy” przywraca wygląd macOS; wybór zostaje po ponownym uruchomieniu.
+- [ ] Paski rozmiaru odnoszą się do największego widocznego elementu; Widok → Paski rozmiaru je wyłącza.
+- [ ] Długie kopiowanie pokazuje wykres prędkości i postęp na ikonie w Docku; potem ikona wraca do normy.
+- [ ] Woluminy pokazują zajętość; poniżej 10% wolnego pasek jest pomarańczowy z napisem „Mało miejsca”, poniżej 5% czerwony.
+- [ ] Każde połączenie ma swój kolor w pasku bocznym, nagłówku panelu i karcie; można go zmienić w formularzu połączenia.
+- [ ] Przy włączonym „Ogranicz ruch” (Ustawienia → Dostępność) panele i paski pojawiają się bez animacji.

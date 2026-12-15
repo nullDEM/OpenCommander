@@ -8,10 +8,12 @@ import OpenCommanderCore
 /// Klient SFTP oparty na bibliotece Citadel (SSH i SFTP nie są implementowane we własnym zakresie).
 ///
 /// Ograniczenia, o których trzeba pamiętać:
-/// - brak wznawiania transferów; kawałki 32 KiB są wysyłane/odbierane sekwencyjnie (przepustowość zależy od opóźnienia sieci);
+/// - wznawianie: odczyt od przesunięcia i dopisywanie do pliku (wywoływane tylko jawnie, po weryfikacji w silniku);
+///   kawałki 32 KiB są wysyłane/odbierane sekwencyjnie (przepustowość zależy od opóźnienia sieci);
 /// - biblioteka nie udostępnia `lstat`, więc rodzaj elementu (w tym dowiązanie) ustalamy z listingu katalogu nadrzędnego
 ///   (z krótkim cache’em), a nie z `stat` — dzięki temu dowiązania nigdy nie są mylone z katalogami;
-/// - klucze prywatne: Ed25519 i RSA w formacie OpenSSH (`BEGIN OPENSSH PRIVATE KEY`), także zaszyfrowane passphrase.
+/// - klucze prywatne: Ed25519 i RSA w formacie OpenSSH (także zaszyfrowane passphrase) oraz ECDSA P-256/384/521
+///   (OpenSSH bez szyfrowania, PEM/PKCS#8, zaszyfrowany PKCS#8 przez systemowy Security.framework) — patrz `ECDSAKeyLoader`.
 public final class SFTPProvider: FileProvider, @unchecked Sendable {
     public static let chunkSize = 32 * 1024
 
@@ -30,6 +32,8 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
     public var capabilities: ProviderCapabilities {
         var c = ProviderCapabilities()
         c.reliableMetadata = true
+        c.resume = true
+        c.resumeUpload = true
         return c
     }
 
@@ -120,6 +124,13 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
             do { text = try String(contentsOfFile: (path as NSString).expandingTildeInPath, encoding: .utf8) }
             catch { throw NetworkError.other("Nie można odczytać pliku klucza „\((path as NSString).lastPathComponent)” (sprawdź ścieżkę i uprawnienia).") }
             let passphrase = context.credentials.passphrase.map { Data($0.utf8) }
+            if let ec = try ECDSAKeyLoader.load(text, passphrase: context.credentials.passphrase) {
+                switch ec {
+                case .p256(let k): return .p256(username: user, privateKey: k)
+                case .p384(let k): return .p384(username: user, privateKey: k)
+                case .p521(let k): return .p521(username: user, privateKey: k)
+                }
+            }
             do {
                 switch try SSHKeyDetection.detectPrivateKeyType(from: text) {
                 case .ed25519:
@@ -127,7 +138,7 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
                 case .rsa:
                     return .rsa(username: user, privateKey: try Insecure.RSA.PrivateKey(sshRsa: text, decryptionKey: passphrase))
                 default:
-                    throw NetworkError.unsupported("ten typ klucza prywatnego (obsługiwane: Ed25519 i RSA w formacie OpenSSH)")
+                    throw NetworkError.unsupported("ten typ klucza prywatnego (obsługiwane: Ed25519, RSA i ECDSA)")
                 }
             } catch let e as SSHKeyDetectionError {
                 switch e {
@@ -208,6 +219,90 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
             try await call { try await file.close() }
         } catch {
             if let io = error as? CocoaError, io.code == .fileWriteOutOfSpace { throw NetworkError.noSpace }
+            throw mapped(error, path: path.string)
+        }
+    }
+
+    public func download(_ path: RemotePath, appendingTo localFile: URL, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let c = try client()
+        let out = try FileHandle(forWritingTo: localFile)
+        defer { try? out.close() }
+        try out.truncate(atOffset: UInt64(offset))   // dokładnie od zweryfikowanego miejsca
+        try out.seekToEnd()
+        do {
+            let file = try await call { try await c.openFile(filePath: path.string, flags: .read) }
+            var at = UInt64(offset)
+            do {
+                while true {
+                    try Task.checkCancellation()
+                    let from = at
+                    let buf = try await call { try await file.read(from: from, length: UInt32(Self.chunkSize)) }
+                    guard buf.readableBytes > 0 else { break }
+                    try out.write(contentsOf: Data(buffer: buf))
+                    at += UInt64(buf.readableBytes)
+                    progress(Int64(at))
+                }
+            } catch {
+                try? await call { try await file.close() }
+                throw error
+            }
+            try await call { try await file.close() }
+        } catch {
+            if let io = error as? CocoaError, io.code == .fileWriteOutOfSpace { throw NetworkError.noSpace }
+            throw mapped(error, path: path.string)
+        }
+    }
+
+    public func read(_ path: RemotePath, offset: Int64, length: Int) async throws -> Data {
+        let c = try client()
+        do {
+            let file = try await call { try await c.openFile(filePath: path.string, flags: .read) }
+            var out = Data()
+            do {
+                while out.count < length {
+                    try Task.checkCancellation()
+                    let from = UInt64(offset) + UInt64(out.count)
+                    let want = UInt32(min(Self.chunkSize, length - out.count))
+                    let buf = try await call { try await file.read(from: from, length: want) }
+                    guard buf.readableBytes > 0 else { break }
+                    out.append(Data(buffer: buf))
+                }
+            } catch {
+                try? await call { try await file.close() }
+                throw error
+            }
+            try await call { try await file.close() }
+            return out
+        } catch { throw mapped(error, path: path.string) }
+    }
+
+    public func upload(from localFile: URL, appendingTo path: RemotePath, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let c = try client()
+        let input = try FileHandle(forReadingFrom: localFile)
+        defer { try? input.close() }
+        try input.seek(toOffset: UInt64(offset))
+        do {
+            // Bez .create i .truncate: dopisujemy wyłącznie do istniejącego pliku (naszej części tymczasowej).
+            let file = try await call { try await c.openFile(filePath: path.string, flags: [.write]) }
+            var at = UInt64(offset)
+            do {
+                while true {
+                    try Task.checkCancellation()
+                    guard let chunk = try input.read(upToCount: Self.chunkSize), !chunk.isEmpty else { break }
+                    let buf = ByteBuffer(data: chunk)
+                    let pos = at
+                    try await call { try await file.write(buf, at: pos) }
+                    at += UInt64(chunk.count)
+                    progress(Int64(at))
+                }
+            } catch {
+                try? await call { try await file.close() }
+                throw error
+            }
+            try await call { try await file.close() }
+            invalidate(path.parent)
+        } catch {
+            invalidate(path.parent)
             throw mapped(error, path: path.string)
         }
     }

@@ -82,7 +82,7 @@ public final class TempJournal: @unchecked Sendable {
                 guard let original = entry.original else { result.leftBehind.append(entry.tmp); continue }
                 let originalURL = URL(fileURLWithPath: original)
                 if (try? fm.attributesOfItem(atPath: originalURL.path)) == nil,
-                   (try? fm.moveItem(at: tmp, to: originalURL)) != nil {
+                   (try? SafeRename.move(tmp, to: originalURL)) != nil {
                     result.restored += 1
                 } else {
                     result.leftBehind.append(entry.tmp)

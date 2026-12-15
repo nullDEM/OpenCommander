@@ -152,6 +152,17 @@ public final class ConnectionManager {
         }
     }
 
+    /// Dodatkowe, osobne połączenie do równoległych transferów (SFTP/FTP: jedno połączenie = jeden transfer naraz).
+    /// Używa zapisanych lub podanych w tej sesji sekretów; klucz hosta przechodzi zwykłą weryfikację.
+    /// Wołający odpowiada za `disconnect()` po zakończeniu.
+    public func makeWorkerProvider(for id: UUID) async throws -> any FileProvider {
+        guard let profile = profile(id) else { throw NetworkError.invalidProfile("profil nie istnieje.") }
+        let creds = try await resolveCredentials(profile)
+        let provider = try makeProvider(profile, creds)
+        do { try await provider.connect() } catch { await provider.disconnect(); throw error }
+        return provider
+    }
+
     public func disconnect(_ id: UUID) async {
         connecting[id]?.cancel()
         connecting[id] = nil

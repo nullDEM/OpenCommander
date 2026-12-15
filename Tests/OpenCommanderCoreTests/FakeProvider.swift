@@ -21,6 +21,50 @@ final class FakeProvider: FileProvider, @unchecked Sendable {
     private(set) var disconnectCalls = 0
     var injectedListNames: [String: [RemoteEntry]] = [:]   // path → surowe wpisy (np. złośliwe nazwy)
     private(set) var log: [String] = []
+    /// Pobieranie zapisuje tyle bajtów i zgłasza zerwanie połączenia (jednorazowo, potem zeruje się).
+    var failDownloadAfterBytes: Int?
+    /// Opóźnienie każdego transferu (do sprawdzania równoległości) i licznik transferów w locie.
+    var transferDelay: TimeInterval = 0
+    private var inFlight = 0
+    private(set) var maxInFlight = 0
+
+    private func enter() { lock.withLock { inFlight += 1; maxInFlight = max(maxInFlight, inFlight) } }
+    private func leave() { lock.withLock { inFlight -= 1 } }
+    private func pause() async throws { if transferDelay > 0 { try await Task.sleep(nanoseconds: UInt64(transferDelay * 1e9)) } }
+
+    func setFile(_ path: String, _ data: Data, date: Date) { lock.withLock { tree[RemotePath(parsing: path).string] = .file(data, date) } }
+    func data(_ path: String) -> Data? { lock.withLock { if case .file(let d, _)? = tree[RemotePath(parsing: path).string] { return d } else { return nil } } }
+
+    func download(_ path: RemotePath, appendingTo localFile: URL, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let data: Data = try lock.withLock {
+            log.append("download-append \(path) from \(offset)")
+            guard case .file(let d, _)? = tree[path.string] else { throw NetworkError.notFound(path.string) }
+            return d
+        }
+        let h = try FileHandle(forWritingTo: localFile); defer { try? h.close() }
+        try h.truncate(atOffset: UInt64(offset)); try h.seekToEnd()
+        try h.write(contentsOf: data.dropFirst(Int(offset)))
+        progress(Int64(data.count))
+    }
+
+    func read(_ path: RemotePath, offset: Int64, length: Int) async throws -> Data {
+        try lock.withLock {
+            log.append("read \(path) \(offset)+\(length)")
+            guard case .file(let d, _)? = tree[path.string] else { throw NetworkError.notFound(path.string) }
+            let start = min(Int(offset), d.count)
+            return Data(d[start..<min(start + length, d.count)])
+        }
+    }
+
+    func upload(from localFile: URL, appendingTo path: RemotePath, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let all = try Data(contentsOf: localFile)
+        try lock.withLock {
+            log.append("upload-append \(path) from \(offset)")
+            guard case .file(let d, let date)? = tree[path.string] else { throw NetworkError.notFound(path.string) }
+            tree[path.string] = .file(d.prefix(Int(offset)) + all.dropFirst(Int(offset)), date)
+        }
+        progress(Int64(all.count))
+    }
 
     func seedFile(_ path: String, _ text: String, date: Date = Date()) {
         lock.withLock {
@@ -76,12 +120,20 @@ final class FakeProvider: FileProvider, @unchecked Sendable {
     }
 
     func download(_ path: RemotePath, to localFile: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        enter(); defer { leave() }
+        try await pause()
+        let cut: Int? = lock.withLock { defer { failDownloadAfterBytes = nil }; return failDownloadAfterBytes }
         let data: Data = try lock.withLock {
             log.append("download \(path)")
             guard case .file(let d, _)? = tree[path.string] else { throw NetworkError.notFound(path.string) }
             return d
         }
         try Task.checkCancellation()
+        if let cut, data.count > cut {
+            try Data(data.prefix(cut)).write(to: localFile)
+            progress(Int64(cut))
+            throw NetworkError.connectionLost
+        }
         let out = corruptDownloads ? data.dropLast() : data
         try Data(out).write(to: localFile)
         progress(Int64(out.count))
@@ -89,6 +141,8 @@ final class FakeProvider: FileProvider, @unchecked Sendable {
 
     func upload(from localFile: URL, to path: RemotePath, overwrite: Bool, progress: @escaping @Sendable (Int64) -> Void) async throws {
         lock.withLock { log.append("upload \(path) overwrite=\(overwrite)") }
+        enter(); defer { leave() }
+        try await pause()
         if uploadDelay > 0 { try await Task.sleep(nanoseconds: UInt64(uploadDelay * 1e9)) }
         try Task.checkCancellation()
         let data = try Data(contentsOf: localFile)

@@ -28,6 +28,36 @@ public enum DirectoryLister {
     }
 
     public static func listSync(_ directory: URL, showHidden: Bool) throws -> [FileEntry] {
+        guard let raws = BulkDirectoryReader.read(directory, isCancelled: { Task.isCancelled }) else {
+            return try listSyncFoundation(directory, showHidden: showHidden)
+        }
+        try Task.checkCancellation()
+        let fm = FileManager.default
+        var result: [FileEntry] = []
+        result.reserveCapacity(raws.count)
+        for raw in raws {
+            if !showHidden && raw.hidden { continue }
+            let url = directory.appendingPathComponent(raw.name, isDirectory: raw.isDirectory)
+            if let type = raw.contentType {
+                let kind = kindDescription(url, type: type) ?? (raw.isDirectory ? "Folder" : "Dokument")
+                result.append(FileEntry(
+                    url: url, name: raw.name, isDirectory: raw.isDirectory, isSymbolicLink: false, isPackage: false,
+                    isHidden: raw.hidden, size: raw.isDirectory ? nil : raw.size, modificationDate: raw.modificationDate,
+                    kind: kind, contentType: type))
+            } else {
+                // Typ nieustalony z samych atrybutów (dowiązanie, pakiet, alias…): pełny odczyt jak dotąd.
+                try Task.checkCancellation()
+                guard let entry = makeEntry(url, fm: fm) else { continue }
+                if !showHidden && entry.isHidden { continue }
+                result.append(entry)
+            }
+        }
+        return result
+    }
+
+    /// Listowanie przez `FileManager` (wersja sprzed `getattrlistbulk`): zapas, gdy odczyt wsadowy zawiedzie,
+    /// i wzorzec w testach zgodności.
+    public static func listSyncFoundation(_ directory: URL, showHidden: Bool) throws -> [FileEntry] {
         let fm = FileManager.default
         let urls: [URL]
         do {
@@ -94,7 +124,9 @@ public enum FileSorter {
     /// Klucze są liczone raz na wpis, a sortowane są indeksy: porównanie nie kopiuje całych `FileEntry`, nie mostkuje
     /// nazwy do `NSString` przy każdym wywołaniu, a rodzaj (kilkadziesiąt różnych wartości) porównuje jako liczbę.
     /// Kolejność jest identyczna z porównywaniem wpisów wprost (`referenceSorted`, sprawdzane w testach).
-    public static func sorted(_ entries: [FileEntry], by key: SortKey, ascending: Bool) -> [FileEntry] {
+    /// `folderSizes` — znane rozmiary folderów (rozmiary na żywo); folder bez rozmiaru sortuje się jak dotąd (−1).
+    public static func sorted(_ entries: [FileEntry], by key: SortKey, ascending: Bool,
+                              folderSizes: [String: Int64] = [:]) -> [FileEntry] {
         let n = entries.count
         guard n > 1 else { return entries }
         var nav = [Bool](); nav.reserveCapacity(n)
@@ -104,7 +136,7 @@ public enum FileSorter {
         var doubles = [Double]()
         switch key {
         case .name: break
-        case .size: ints = entries.map(\.sortSize)
+        case .size: ints = folderSizes.isEmpty ? entries.map(\.sortSize) : entries.map { $0.size ?? folderSizes[$0.id] ?? -1 }
         case .date: doubles = entries.map { $0.sortDate.timeIntervalSinceReferenceDate }
         case .kind: ints = kindRanks(entries.map(\.kind))
         }

@@ -10,6 +10,16 @@ extension AppState {
     }
 
     /// Okno potwierdzenia usunięcia na serwerze; zamknięcie bez potwierdzenia porzuca żądanie.
+    var showsSendBackDialog: Bool {
+        get { pendingSendBack != nil }
+        set { if !newValue { pendingSendBack = nil } }
+    }
+
+    var showsCloseRemoteDialog: Bool {
+        get { pendingCloseRemote != nil }
+        set { if !newValue { pendingCloseRemote = nil } }
+    }
+
     var showsRemoteDeleteDialog: Bool {
         get { pendingRemoteDelete != nil }
         set { if !newValue { pendingRemoteDelete = nil } }

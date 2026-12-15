@@ -32,8 +32,19 @@ final class EjectPolicyTests: XCTestCase {
     }
 
     func testEjectRefusesNonEjectable() async {
-        do { try await VolumeEjector.eject(v("/", internal: true, ejectable: false)); XCTFail("powinno odmówić") }
-        catch { guard case .ejectFailed = error as? OperationError else { return XCTFail("zły błąd \(error)") } }
+        let calls = UnmountLog()
+        for volume in [v("/", internal: true, ejectable: false), v("/System/Volumes/Data", ejectable: true),
+                       v("/Volumes/Nieusuwalny", ejectable: false)] {
+            do { try await VolumeEjector.eject(volume, unmount: { calls.add($0) }); XCTFail("powinno odmówić: \(volume.name)") }
+            catch { guard case .ejectFailed = error as? OperationError else { return XCTFail("zły błąd \(error)") } }
+        }
+        XCTAssertEqual(calls.urls, [], "odmowa zapada, zanim system cokolwiek odmontuje")
+    }
+
+    func testEjectableVolumeIsHandedToTheSystem() async throws {
+        let calls = UnmountLog()
+        try await VolumeEjector.eject(v("/Volumes/Pendrive"), unmount: { calls.add($0) })
+        XCTAssertEqual(calls.urls.map(\.path), ["/Volumes/Pendrive"])
     }
 }
 
@@ -83,4 +94,10 @@ final class EjectDiskImageTests: TempDirTestCase {
         catch { guard case .ejectFailed(let name, _) = error as? OperationError else { return XCTFail("\(error)") }; XCTAssertEqual(name, "OCEjectTest") }
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "ważne", "dane nietknięte po nieudanym wysunięciu")
     }
+}
+
+final class UnmountLog: @unchecked Sendable {
+    private let lock = NSLock(); private var list: [URL] = []
+    func add(_ url: URL) { lock.lock(); list.append(url); lock.unlock() }
+    var urls: [URL] { lock.lock(); defer { lock.unlock() }; return list }
 }
