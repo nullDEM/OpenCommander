@@ -36,7 +36,7 @@ Dwa panele, tabela, sortowanie, zaznaczanie, nawigacja, okruszki, ukryte, otwier
 - [ ] obserwator zmian folderów zdalnych; wznawianie całych folderów; klucze hosta RSA w SFTP (wymaga innej biblioteki SSH)
 
 ## Wygląd
-- [x] motywy (systemowy, grafit, jasny, Nord, klasyczny niebieski), paski rozmiaru, krótkie animacje (z poszanowaniem „Ogranicz ruch”), wykres prędkości, postęp w Docku, zajętość woluminów, kolory serwerów
+- [x] wygląd (automatyczny, jasny, ciemny) i kolory akcentu macOS w menu Motyw oraz Liquid Glass na macOS 26+ (do wyłączenia), paski rozmiaru, krótkie animacje (z poszanowaniem „Ogranicz ruch”), wykres prędkości, postęp w Docku, zajętość woluminów, kolory serwerów
 - [ ] kolory typów plików, gęstość listy, własny kolor akcentu, galeria, ekran startowy
 
 ## Później

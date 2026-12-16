@@ -7,6 +7,7 @@ struct PathEditField: View {
     let panel: PanelState
     let state: AppState
     @Environment(\.theme) private var theme
+    @Environment(\.glass) private var glass
     @State private var text = ""
     @State private var suggestions: [URL] = []
     @State private var highlighted: Int?
@@ -59,7 +60,8 @@ struct PathEditField: View {
                 }
             }
             .frame(maxWidth: 520)
-            .background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial).shadow(radius: 6, y: 2))
+            .background { if !glass { RoundedRectangle(cornerRadius: 8).fill(.regularMaterial).shadow(radius: 6, y: 2) } }
+            .glassBackground(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .font(.callout)
         }
     }

@@ -243,8 +243,8 @@ private struct FileTableRepresentable: NSViewRepresentable {
         /// Przerysowuje widoczne wiersze bez utraty zaznaczenia i przewinięcia.
         func refreshVisibleRows() {
             guard let table else { return }
-            table.backgroundColor = theme.palette?.panel ?? .controlBackgroundColor
-            table.enumerateAvailableRowViews { row, _ in (row as? ThemedRowView)?.selectionColor = self.theme.palette?.selection }
+            table.backgroundColor = theme.cardColor
+            table.enumerateAvailableRowViews { row, _ in (row as? ThemedRowView)?.selectionColor = self.theme.selectionColor }
             let visible = table.rows(in: table.preparedContentRect), column = table.column(withIdentifier: .init("size"))
             guard visible.length > 0, column >= 0 else { return }
             updating {
@@ -265,7 +265,7 @@ private struct FileTableRepresentable: NSViewRepresentable {
             let id = NSUserInterfaceItemIdentifier("row")
             let view = tableView.makeView(withIdentifier: id, owner: nil) as? ThemedRowView ?? ThemedRowView()
             view.identifier = id
-            view.selectionColor = theme.palette?.selection
+            view.selectionColor = theme.selectionColor
             return view
         }
 

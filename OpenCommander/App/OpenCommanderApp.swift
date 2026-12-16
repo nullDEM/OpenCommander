@@ -17,7 +17,11 @@ struct OpenCommanderApp: App {
 
         Window("Skróty klawiszowe", id: "shortcuts") {
             ShortcutsView()
+                .environment(\.theme, state.theme)
+                .environment(\.glass, state.glassOn)
+                .tint(state.theme.tint)
         }
-        .defaultSize(width: 620, height: 640)
+        .windowStyle(.hiddenTitleBar) // tytuł jest w nagłówku okna
+        .defaultSize(width: 900, height: 780)
     }
 }

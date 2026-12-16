@@ -29,7 +29,7 @@ struct RootView: View {
             .animation(Motion.standard, value: state.openedRemoteFiles.isEmpty)
             .animation(Motion.standard, value: state.showFunctionKeys)
             .animation(Motion.standard, value: state.operations.jobs.isEmpty)
-            .panelBackground()
+            .panelBackground()   // w trybie szkła nic: karty paneli leżą na tle okna
             .background(DockProgressObserver(operations: state.operations))
             .inspector(isPresented: $state.showInspector) {
                 InspectorContainer(state: state)
@@ -37,7 +37,6 @@ struct RootView: View {
             }
         }
         .toolbar { MainToolbar(state: state) }
-        .themedToolbar()
         .onChange(of: focus) { _, new in if let new { state.active = new } }
         .onChange(of: state.active) { _, new in focus = new; state.persist() }
         .onAppear {
@@ -126,7 +125,8 @@ struct RootView: View {
         } message: { Text(state.alertMessage ?? "") }
         // Na końcu, żeby motyw objął także arkusze i okna dialogowe.
         .environment(\.theme, state.theme)
-        .tint(state.theme.palette.map { Color(nsColor: $0.accent) })
+        .environment(\.glass, state.glassOn)
+        .tint(state.theme.tint)
     }
 
     private var sendBackTitle: String {

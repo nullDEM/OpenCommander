@@ -3,10 +3,10 @@
 # Użycie: run.sh <OpenCommander.app z kompilacji Debug> <katalog roboczy> ; zrzuty trafiają do docs/screenshots.
 # Nie dotyka zwykłej instalacji: używa identyfikatora org.opencommander.OpenCommander.test, a jego ustawienia na końcu przywraca.
 set -u
-REPO=${0:A:h:h:h}; SRC=${1:?}; W=${2:?}/oc-screens; ID=org.opencommander.OpenCommander.test
+REPO=${0:A:h:h:h}; SRC=${1:?}; W=${2:?}/oc-screens; OUT=${3:-$REPO/docs/screenshots}; ID=org.opencommander.OpenCommander.test   # OC_SCREEN_SET=themes: przegląd motywów
 [ -e $W ] && { echo "usuń najpierw $W"; exit 1; }
 [ -e /Volumes/Dysk ] && { echo "/Volumes/Dysk jest zajęty"; exit 1; }
-mkdir -p $W/shots $W/server $REPO/docs/screenshots
+mkdir -p $W/shots $W/server $OUT
 hdiutil create -quiet -size 40g -type SPARSE -fs APFS -volname Dysk $W/demo.sparseimage
 hdiutil attach -quiet -nobrowse $W/demo.sparseimage
 python3 $REPO/Tools/screenshots/make-demo.py /Volumes/Dysk $W/server || { hdiutil detach -quiet /Volumes/Dysk; exit 1; }
@@ -29,5 +29,5 @@ wait $PID; CODE=$?
 defaults delete $ID 2>/dev/null; [ -f $W/settings.plist ] && defaults import $ID $W/settings.plist
 X=$(lsof -nP -t -iTCP:2222 -sTCP:LISTEN -c xctest 2>/dev/null); [ -n "$X" ] && kill $=X; kill $SPID 2>/dev/null
 hdiutil detach -quiet /Volumes/Dysk || hdiutil detach -quiet -force /Volumes/Dysk
-python3 $REPO/Tools/screenshots/finish.py $W $REPO/docs/screenshots
+python3 $REPO/Tools/screenshots/finish.py $W $OUT
 grep -E "KONIEC|BRAK" $W/run.log; ls $W/shots; exit $CODE

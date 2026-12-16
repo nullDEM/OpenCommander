@@ -38,7 +38,7 @@ Two panels, table, sorting, selection, navigation, breadcrumbs, hidden files, op
 - [ ] change watcher for remote folders; resuming whole folders; RSA host keys in SFTP (needs another SSH library)
 
 ## Appearance
-- [x] themes (system, graphite, light, Nord, classic blue), size bars, short animations (respect Reduce motion), speed chart, Dock progress, volume usage bars, server colors
+- [x] appearance (automatic, light, dark) and the macOS accent colors in a Motyw menu, plus Liquid Glass on macOS 26+ (switchable), size bars, short animations (respect Reduce motion), speed chart, Dock progress, volume usage bars, server colors
 - [ ] file type colors, list density, custom accent color, gallery view, start screen
 
 ## Later

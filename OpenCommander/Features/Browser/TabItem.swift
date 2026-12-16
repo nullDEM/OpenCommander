@@ -9,6 +9,18 @@ struct TabItem: View {
     let select: () -> Void
     let close: () -> Void
     @State private var hovering = false
+    @Environment(\.theme) private var theme
+    @Environment(\.glass) private var glass
+
+    /// Na szkle zaznaczona karta to kapsuła w kolorze akcentu motywu; bez szkła — szary prostokąt jak dotąd.
+    @ViewBuilder private var background: some View {
+        if glass {
+            Capsule().fill(isSelected ? theme.accent.opacity(0.30) : (hovering ? Color.primary.opacity(0.08) : .clear))
+                .overlay { if isSelected { Capsule().strokeBorder(theme.accent.opacity(0.55), lineWidth: 0.75) } }
+        } else {
+            RoundedRectangle(cornerRadius: 6).fill(isSelected ? Color.primary.opacity(0.14) : (hovering ? Color.primary.opacity(0.07) : .clear))
+        }
+    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -28,7 +40,7 @@ struct TabItem: View {
         .font(.callout.weight(isSelected ? .semibold : .regular))
         .foregroundStyle(isSelected ? .primary : .secondary)
         .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 6).fill(isSelected ? Color.primary.opacity(0.14) : (hovering ? Color.primary.opacity(0.07) : .clear)))
+        .background(background)
         .onHover { hovering = $0 }
         .help(path)
     }

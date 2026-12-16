@@ -8,8 +8,16 @@ final class ThemedRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {
         guard let selectionColor, selectionHighlightStyle != .none else { super.drawSelection(in: dirtyRect); return }
         // Nieaktywny panel: przygaszone zaznaczenie, żeby było widać, gdzie trafią klawisze.
-        selectionColor.withAlphaComponent(isEmphasized ? 1 : 0.45).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 10, dy: 0), xRadius: 5, yRadius: 5).fill()
+        let alpha: CGFloat = isEmphasized ? 1 : 0.45
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 1), xRadius: 7, yRadius: 7)
+        // Kolor dynamiczny (jasny/ciemny wygląd) rozwiązujemy w bieżącym kontekście rysowania.
+        let base = selectionColor.usingColorSpace(.sRGB) ?? selectionColor
+        // Lekki gradient i jasna krawędź u góry: zaznaczenie wygląda jak szklana pastylka, nie płaski prostokąt.
+        NSGradient(starting: (base.blended(withFraction: 0.18, of: .white) ?? base).withAlphaComponent(alpha),
+                   ending: base.withAlphaComponent(alpha))?.draw(in: shape, angle: -90)
+        NSColor.white.withAlphaComponent(0.16 * alpha).setStroke()
+        shape.lineWidth = 0.75
+        shape.stroke()
     }
 }
 

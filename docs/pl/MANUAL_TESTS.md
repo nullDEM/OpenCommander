@@ -132,7 +132,11 @@ Automatycznie sprawdzone tylko na testowym serwerze SFTP w procesie testów (sam
 - [ ] *Importuj zaufanie z known_hosts…* na kopii własnego `known_hosts`: zahaszowane wiersze są wypisane jako pominięte; po imporcie pierwsze połączenie z tym hostem nie pyta o klucz.
 
 ## Wygląd: motywy, paski rozmiaru, kolory serwerów, Dock
-- [ ] Widok → Motyw: każdy motyw zmienia panele, pasek boczny, pasek narzędzi, arkusze i menu; „Systemowy” przywraca wygląd macOS; wybór zostaje po ponownym uruchomieniu.
+- [ ] Menu Motyw (pasek menu i pasek narzędzi): Automatycznie / Jasny / Ciemny zmieniają całą aplikację, także arkusze i menu; Automatycznie idzie za Ustawieniami systemowymi; wybór zostaje po ponownym uruchomieniu.
+- [ ] Każdy kolor akcentu (i „jak w ustawieniach systemu” po zmianie tam) jest czytelny w jasnym i ciemnym wyglądzie: zaznaczony wiersz pod białym tekstem, karty, obwódka aktywnego panelu, paski postępu.
+- [ ] macOS 26+: Motyw → Szkło (Liquid Glass) przełącza szkło i płaskie paski bez utraty kart, zaznaczenia i przewinięcia; przy ukrytym jednym panelu drugi wypełnia okno z tymi samymi marginesami.
+- [ ] macOS 26+: przy włączonym Ustawienia → Dostępność → Ekran → Zmniejsz przezroczystość nagłówki i paski zostają czytelne; przy „Zwiększ kontrast” widać krawędzie.
+- [ ] macOS 14.4–25 (jeśli jest): nigdzie nie ma szkła, paski są jednolite, a w menu Motyw nie ma pozycji „Szkło”.
 - [ ] Paski rozmiaru odnoszą się do największego widocznego elementu; Widok → Paski rozmiaru je wyłącza.
 - [ ] Długie kopiowanie pokazuje wykres prędkości i postęp na ikonie w Docku; potem ikona wraca do normy.
 - [ ] Woluminy pokazują zajętość; poniżej 10% wolnego pasek jest pomarańczowy z napisem „Mało miejsca”, poniżej 5% czerwony.

@@ -63,7 +63,10 @@ struct CommandPalette: View {
             cmd("Menedżer połączeń…", "network", "⌥⌘K") { s.sheet = .connections },
             cmd("Przełącz panel", "rectangle.split.2x1", "⌘`") { s.switchPanel() },
             cmd(s.showSizeBars ? "Ukryj paski rozmiaru" : "Pokaż paski rozmiaru", "chart.bar.xaxis") { s.showSizeBars.toggle() },
-        ] + AppTheme.allCases.map { t in cmd("Motyw: \(t.title)", "paintpalette", enabled: s.theme != t) { s.theme = t } }
+        ]
+        + (LiquidGlass.isSupported ? [cmd(s.useGlass ? "Wyłącz szkło (Liquid Glass)" : "Włącz szkło (Liquid Glass)", "drop.halffull") { s.useGlass.toggle() }] : [])
+        + AppearanceMode.allCases.map { m in cmd("Wygląd: \(m.title)", m.symbol, enabled: s.appearanceMode != m) { s.appearanceMode = m } }
+        + AccentChoice.allCases.map { a in cmd("Kolor akcentu: \(a.title)", "paintpalette", enabled: s.accentChoice != a) { s.accentChoice = a } }
     }
 
     private var folders: [Item] {

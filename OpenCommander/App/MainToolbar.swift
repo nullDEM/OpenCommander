@@ -43,5 +43,9 @@ struct MainToolbar: ToolbarContent {
             Toggle(isOn: $state.showInspector) { Label("Informacje", systemImage: "info.circle") }
                 .help("Panel informacji (⌘I)")
         }
+        ToolbarItem {
+            Menu { ThemeMenuContent(state: state) } label: { Label("Motyw", systemImage: "paintpalette") }
+                .help("Motyw: wygląd i kolor akcentu")
+        }
     }
 }

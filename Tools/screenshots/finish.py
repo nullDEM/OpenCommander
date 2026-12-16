@@ -14,3 +14,17 @@ for line in open(os.path.join(work, 'rects.txt')):
         img = img.crop((int((x - m) * k), int((y - m) * k), int((x + w + m) * k), int((y + h + m) * k))).convert('RGB')
         if img.width > 1400: img = img.resize((1400, round(img.height * 1400 / img.width)), Image.LANCZOS)
     img.save(f'{out}/{name}.png', optimize=True)
+
+# Zbiorczy obraz kolorów akcentu (tylko po przebiegu `OC_SCREEN_SET=themes`).
+order = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green', 'graphite']
+files = [f'{work}/shots/g-{n}.png' for n in order]
+if all(os.path.exists(f) for f in files):
+    cols, w, gap = 2, 700, 12
+    tiles = [Image.open(f).convert('RGB') for f in files]
+    tiles = [t.resize((w, round(t.height * w / t.width)), Image.LANCZOS) for t in tiles]
+    h = max(t.height for t in tiles)
+    rows = (len(tiles) + cols - 1) // cols
+    sheet = Image.new('RGB', (cols * w + (cols - 1) * gap, rows * h + (rows - 1) * gap), (24, 24, 28))
+    for i, t in enumerate(tiles):
+        sheet.paste(t, (i % cols * (w + gap), i // cols * (h + gap)))
+    sheet.save(f'{out}/themes.png', optimize=True)

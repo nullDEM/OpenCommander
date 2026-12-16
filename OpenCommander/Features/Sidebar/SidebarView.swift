@@ -139,7 +139,6 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .themedSidebar()
         // Jedno menu dla całej listy zamiast `.contextMenu` na każdym wierszu: prawy klik poza wierszem (pusty obszar,
         // nagłówek sekcji) dawał w SwiftUI `Row index -1 out of row range`; tu dostaje po prostu pusty zbiór.
         .contextMenu(forSelectionType: String.self) { ids in rowMenu(ids) }
@@ -213,12 +212,9 @@ struct SidebarView: View {
     }
 }
 
-/// Nagłówek sekcji; na kolorowym tle motywu systemowy szary jest za słaby, więc dostaje mocniejszy kolor.
+/// Nagłówek sekcji paska bocznego.
 private struct SidebarHeader: View {
     let title: String
-    @Environment(\.theme) private var theme
 
-    var body: some View {
-        if theme.palette == nil { Text(title) } else { Text(title).foregroundStyle(Color.primary.opacity(0.7)) }
-    }
+    var body: some View { Text(title) }
 }

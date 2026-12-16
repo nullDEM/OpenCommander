@@ -180,9 +180,6 @@ struct AppCommands: Commands {
                 .keyboardShortcut(fKey(3), modifiers: [])
             Toggle("Pasek klawiszy F", isOn: $state.showFunctionKeys)
             Toggle("Paski rozmiaru", isOn: $state.showSizeBars)
-            Picker("Motyw", selection: $state.theme) {
-                ForEach(AppTheme.allCases) { Text($0.title).tag($0) }
-            }
             Divider()
             Toggle("Lewy panel", isOn: $state.showsLeftPanel)
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
@@ -195,6 +192,9 @@ struct AppCommands: Commands {
                 Toggle("Szybka lista plików", isOn: $fastFileList)
                     .help("Lista na NSTableView — płynna przy dziesiątkach tysięcy plików. Wyłącz, aby wrócić do tabeli SwiftUI.")
             }
+        }
+        CommandMenu("Motyw") {
+            ThemeMenuContent(state: state)
         }
         CommandMenu("Przejdź") {
             Button("Wpisz ścieżkę…") { state.beginPathEditing() }

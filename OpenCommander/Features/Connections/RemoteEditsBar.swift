@@ -6,6 +6,7 @@ import OpenCommanderCore
 struct RemoteEditsBar: View {
     let state: AppState
     @State private var showList = false
+    @Environment(\.glass) private var glass
 
     var body: some View {
         let files = state.openedRemoteFiles
@@ -25,9 +26,24 @@ struct RemoteEditsBar: View {
                 .buttonStyle(.link).font(.callout)
                 .popover(isPresented: $showList, arrowEdge: .top) { RemoteEditsList(state: state) }
         }
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(modified.isEmpty ? Color.clear : Color.orange.opacity(0.08))
-        .overlay(alignment: .top) { Divider() }
+        .padding(.horizontal, glass ? 14 : 10).padding(.vertical, glass ? 7 : 5)
+        .modifier(RemoteBarSurface(modified: !modified.isEmpty))
+    }
+}
+
+/// Szklany pasek (pomarańczowy odcień, gdy są niewysłane zmiany) albo płaski pasek z linią u góry.
+private struct RemoteBarSurface: ViewModifier {
+    @Environment(\.glass) private var glass
+    let modified: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if glass {
+            content.floatingBar(cornerRadius: 14, tint: modified ? Color.orange.opacity(0.32) : nil)
+        } else {
+            content
+                .background(modified ? Color.orange.opacity(0.08) : Color.clear)
+                .overlay(alignment: .top) { Divider() }
+        }
     }
 }
 

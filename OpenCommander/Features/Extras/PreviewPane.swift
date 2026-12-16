@@ -55,7 +55,7 @@ struct PreviewPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .panelBackground()   // bez przezroczystości panelu bocznego — tekst ma pełny kontrast
+        .panelBackground(opaque: true)   // bez przezroczystości panelu bocznego — tekst ma pełny kontrast
         .task(id: entry?.id ?? "") { await load() }
         .accessibilityLabel("Podgląd pliku")
     }

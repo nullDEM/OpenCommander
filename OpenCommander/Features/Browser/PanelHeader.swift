@@ -7,6 +7,7 @@ struct PanelHeader: View {
     let state: AppState
     let isActive: Bool
     @Environment(\.theme) private var theme
+    @Environment(\.glass) private var glass
 
     var body: some View {
         HStack(spacing: 8) {
@@ -27,7 +28,7 @@ struct PanelHeader: View {
                     .equatable()
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(isActive ? 0.09 : 0.05)))
+                    .background { crumbBackground }
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { state.active = panel.side; state.beginPathEditing() }
                     .help(panel.isRemote ? "" : "Dwuklik lub ⌘L — wpisz ścieżkę")
@@ -41,13 +42,24 @@ struct PanelHeader: View {
         .buttonStyle(.borderless)
         .padding(.horizontal, 10).padding(.top, 9).padding(.bottom, 6)
         // Sygnał aktywności niezależny od koloru akcentu (bywa grafitowy): nieaktywny nagłówek jest przygaszony.
-        .opacity(isActive ? 1 : 0.6)
-        .background(isActive ? theme.accent.opacity(0.12) : Color.clear)
+        .opacity(isActive ? 1 : (glass ? 0.78 : 0.6))
+        .background(isActive && !glass ? theme.accent.opacity(0.12) : Color.clear)
         // Pas w kolorze serwera pod nagłówkiem: widać, na którym serwerze jest panel, także gdy jest nieaktywny.
         .overlay(alignment: .bottom) {
             if let server = state.serverProfile(of: panel.location) {
-                Rectangle().fill(server.color.style).frame(height: 2).accessibilityHidden(true)
+                // Na szkle krótka kapsuła z marginesem, żeby nie wystawała poza zaokrąglone rogi.
+                Capsule().fill(server.color.style).frame(height: glass ? 3 : 2)
+                    .padding(.horizontal, glass ? 18 : 0).padding(.bottom, glass ? 2 : 0)
+                    .accessibilityHidden(true)
             }
+        }
+    }
+
+    @ViewBuilder private var crumbBackground: some View {
+        if glass {
+            Capsule().fill(Color.primary.opacity(isActive ? 0.10 : 0.06))
+        } else {
+            RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(isActive ? 0.09 : 0.05))
         }
     }
 

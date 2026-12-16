@@ -26,12 +26,12 @@ Niektóre pliki są chronione przez macOS (np. odebrane w Wiadomościach lub prz
 - **Oglądanie plików:** widok ikon z miniaturami, panel podglądu na żywo (F3), rozmiary folderów na żywo, mapa zajętości.
 - **Praca z plikami:** archiwa, synchronizacja folderów, podgląd konfliktu z różnicami w tekście, wstrzymywanie kopiowania, „Odłóż z powrotem” z Kosza, tagi Findera, historia operacji.
 - **Poruszanie się:** wpisywanie ścieżki z podpowiedziami (⌘L), paleta poleceń (⌘K), szukanie w treści i po metadanych, klawisze F2–F8, Terminal w folderze.
-- **Wygląd:** pięć motywów, paski rozmiaru, krótkie animacje, wykres prędkości, postęp w Docku, zajętość dysków, kolory serwerów.
+- **Wygląd:** motywy zgodne z ustawieniami wyglądu macOS (jasny/ciemny i kolor akcentu) oraz **Liquid Glass** (macOS 26 i nowszy), paski rozmiaru, krótkie animacje, wykres prędkości, postęp w Docku, zajętość dysków, kolory serwerów.
 
 ## Zrzuty ekranu
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="screenshots/icons-preview.png" alt="Widok ikon z miniaturami zdjęć i panelem podglądu"><br><sub><b>Widok ikon i podgląd na żywo</b> (⌘2, F3), motyw Nord</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/icons-preview.png" alt="Widok ikon z miniaturami zdjęć i panelem podglądu"><br><sub><b>Widok ikon i podgląd na żywo</b> (⌘2, F3), fioletowy akcent</sub></td>
     <td width="50%" valign="top"><img src="screenshots/code-preview.png" alt="Plik Swift z kolorowaniem składni w panelu podglądu"><br><sub><b>Podgląd kodu</b> z kolorowaniem składni, na liście paski rozmiaru</sub></td>
   </tr>
   <tr>
@@ -47,10 +47,23 @@ Niektóre pliki są chronione przez macOS (np. odebrane w Wiadomościach lub prz
     <td width="50%" valign="top"><img src="screenshots/connection.png" alt="Formularz połączenia z wyborem koloru"><br><sub><b>Połączenia</b> z własnym kolorem każdego serwera</sub></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="screenshots/theme-classic.png" alt="Klasyczny niebieski motyw podczas pobierania"><br><sub>Motyw <b>klasyczny niebieski</b></sub></td>
-    <td width="50%" valign="top"><img src="screenshots/theme-nord.png" alt="Motyw Nord podczas pobierania"><br><sub>Motyw <b>Nord</b></sub></td>
+    <td width="50%" valign="top"><img src="screenshots/theme-pink.png" alt="Różowy akcent, ciemny wygląd, podczas pobierania"><br><sub>Ciemny wygląd z <b>różowym</b> akcentem</sub></td>
+    <td width="50%" valign="top"><img src="screenshots/theme-green.png" alt="Zielony akcent, jasny wygląd, podczas pobierania"><br><sub>Jasny wygląd z <b>zielonym</b> akcentem</sub></td>
   </tr>
 </table>
+
+## Motywy i Liquid Glass
+Motyw to to, co znasz z **Ustawień systemowych → Wygląd**, z własnym menu (**Motyw**, w pasku menu i na pasku narzędzi):
+- **Wygląd:** *Automatycznie* (idzie za macOS, także przełączenie na noc), *Jasny* albo *Ciemny*.
+- **Kolor akcentu:** te same, co w macOS: niebieski, fioletowy, różowy, czerwony, pomarańczowy, żółty, zielony i grafitowy, albo „jak w ustawieniach systemu”.
+
+Cała reszta (okna, pasek boczny, pasek narzędzi, karty, arkusze, menu) używa kolorów systemowych, więc aplikacja wygląda jak każda natywna.
+
+<p align="center">
+  <img src="screenshots/themes.png" alt="Osiem kolorów akcentu na przemian w jasnym i ciemnym wyglądzie" width="900">
+</p>
+
+Na **macOS 26 i nowszym** interfejs używa **Liquid Glass** (Motyw → Szkło (Liquid Glass), domyślnie włączone): pasek boczny i pasek narzędzi są szklane, każdy panel ma pływający, szklany nagłówek z kartami, nawigacją i ścieżką, a pasek stanu i klawisze funkcyjne też są ze szkła. Lista plików leży na pełnokryjącej karcie, więc tekst zachowuje pełny kontrast. Aktywny panel ma obwódkę w kolorze akcentu i podbarwiony nagłówek. Przy włączonym „Zmniejsz przezroczystość” macOS sam robi ze szkła powierzchnię nieprzezroczystą. Na macOS 14.4–25 albo po wyłączeniu szkła wygląd jest ten sam, tylko z jednolitymi paskami.
 
 <sub>Pliki i serwery są zmyślone; obrazy tworzy [Tools/screenshots](../Tools/screenshots/run.sh) z osobnej, testowej kopii aplikacji.</sub>
 
@@ -68,7 +81,7 @@ Niektóre pliki są chronione przez macOS (np. odebrane w Wiadomościach lub prz
 - **Szukanie w treści i po metadanych**: w pasku filtra szukanie w treści plików przez indeks Spotlight (aplikacja sama nie czyta plików) oraz szybkie filtry rodzaju, daty modyfikacji i rozmiaru.
 - **Historia operacji** (⌘Y): co, skąd, dokąd i z jakim wynikiem — tylko zapis, bez cofania.
 - **Terminal i ścieżki**: ⌥⌘T otwiera Terminal (albo iTerm, Ghostty, Warp…) w folderze; „Kopiuj ścieżkę jako” (w cudzysłowie, z `~`, `file://`, sama nazwa, folder nadrzędny).
-- **Wygląd**: motywy (systemowy, ciemny grafit, jasny, Nord, klasyczny niebieski — menu Widok → Motyw), paski w kolumnie Rozmiar, krótkie animacje (wyłączone przy „Ogranicz ruch”), wykres prędkości kopiowania i postęp na ikonie w Docku, zajętość dysków w pasku bocznym, własny kolor każdego serwera.
+- **Wygląd**: wygląd (automatyczny, jasny, ciemny) i kolory akcentu z ustawień macOS (menu Motyw), Liquid Glass na macOS 26+, paski w kolumnie Rozmiar, krótkie animacje (wyłączone przy „Ogranicz ruch”), wykres prędkości kopiowania i postęp na ikonie w Docku, zajętość dysków w pasku bocznym, własny kolor każdego serwera.
 - **Klawisze funkcyjne** jak w Total Commanderze: F2 nazwa, F3 podgląd, F4 edycja, F5 kopiuj, F6 przenieś, F7 nowy folder, F8 Kosz — z opcjonalnym paskiem klawiszy.
 - Automatyczne odświeżanie po zmianach w otwartym folderze.
 
@@ -158,7 +171,7 @@ Wersje są przypięte w `Package.swift` (Citadel `exact`) i `Package.resolved`. 
 Szczegóły i zasady dla współtwórców: [CLAUDE.md](pl/CLAUDE.md#zasady-bezpieczeństwa-operacji).
 
 ## Wymagania i budowanie
-macOS 14.4+ (minimalny rozmiar okna 900 pt), Xcode 15+ (rozwijane na Xcode 27 / Swift 6.4).
+macOS 14.4+ (Liquid Glass wymaga macOS 26; minimalny rozmiar okna 900 pt), Xcode 15+ (rozwijane na Xcode 27 / Swift 6.4).
 
 ```bash
 # testy logiki (SwiftPM)

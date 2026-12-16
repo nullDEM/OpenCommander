@@ -38,13 +38,29 @@ final class AppState {
         didSet { UserDefaults.standard.set(showFunctionKeys, forKey: Self.functionKeysKey) }
     }
     static let functionKeysKey = "OpenCommander.functionKeyBar"
-    /// Motyw (menu Widok). Wygląd jasny/ciemny obejmuje całą aplikację: okna, arkusze i menu.
-    var theme: AppTheme = UserDefaults.standard.string(forKey: AppTheme.key).flatMap(AppTheme.init(rawValue:)) ?? .system {
+    /// Motyw (menu Motyw): tryb wyglądu i kolor akcentu z ustawień macOS. Wygląd jasny/ciemny obejmuje całą aplikację:
+    /// okna, arkusze i menu.
+    private static let storedTheme = AppTheme.loadStored()
+    var appearanceMode: AppearanceMode = AppState.storedTheme.mode {
         didSet {
-            UserDefaults.standard.set(theme.rawValue, forKey: AppTheme.key)
-            NSApp.appearance = theme.appearance
+            UserDefaults.standard.set(appearanceMode.rawValue, forKey: AppTheme.modeKey)
+            NSApp.appearance = appearanceMode.appearance
         }
     }
+    var accentChoice: AccentChoice = AppState.storedTheme.choice {
+        didSet { UserDefaults.standard.set(accentChoice.rawValue, forKey: AppTheme.accentKey) }
+    }
+    var theme: AppTheme {
+        get { AppTheme(mode: appearanceMode, choice: accentChoice) }
+        set { appearanceMode = newValue.mode; accentChoice = newValue.choice }
+    }
+    /// Liquid Glass (menu Widok); działa tylko na macOS 26 i nowszym. Wyłączone wraca płaski wygląd z motywu.
+    var useGlass: Bool = UserDefaults.standard.object(forKey: AppState.glassKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(useGlass, forKey: Self.glassKey) }
+    }
+    static let glassKey = "OpenCommander.liquidGlass"
+    /// Czy interfejs rysuje szkło teraz: system je ma i użytkownik go nie wyłączył.
+    var glassOn: Bool { LiquidGlass.isSupported && useGlass }
     /// Paski w kolumnie Rozmiar (największy widoczny element = pełny pasek).
     var showSizeBars: Bool = UserDefaults.standard.object(forKey: AppState.sizeBarsKey) as? Bool ?? true {
         didSet { UserDefaults.standard.set(showSizeBars, forKey: Self.sizeBarsKey) }

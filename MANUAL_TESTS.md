@@ -131,7 +131,11 @@ Checked automatically only against the in-process SFTP test server (UI self-test
 - [ ] *Importuj zaufanie z known_hosts…* on a copy of your `known_hosts`: hashed lines are listed as skipped; after importing, the first connection to that host does not ask about the key.
 
 ## Appearance: themes, size bars, server colors, Dock
-- [ ] Widok → Motyw: each theme changes panels, sidebar, toolbar, sheets and menus; "Systemowy" returns to the macOS look; the choice survives a restart.
+- [ ] Menu Motyw (menu bar and toolbar): Automatycznie / Jasny / Ciemny change the whole app, sheets and menus included; Automatycznie follows System Settings; the choice survives a restart.
+- [ ] Each accent color (and "as in System Settings" after changing it there) is readable in light and dark: selected row under white text, tabs, active panel ring, progress bars.
+- [ ] macOS 26+: Motyw → Szkło (Liquid Glass) switches between glass and flat bars without losing tabs, selection or scroll position; with one panel hidden the other fills the window with the same margins.
+- [ ] macOS 26+: with System Settings → Accessibility → Display → Reduce transparency on, the headers and bars stay legible; with Increase contrast on, edges are visible.
+- [ ] macOS 14.4–25 (if available): no glass anywhere, bars are solid, and the Szkło item is missing from the Motyw menu.
 - [ ] Size bars follow the largest visible item; Widok → Paski rozmiaru turns them off.
 - [ ] A long copy shows the speed chart and progress on the Dock icon; the icon returns to normal afterwards.
 - [ ] Volumes show used space; below 10% free the bar is orange with "Mało miejsca", below 5% red.

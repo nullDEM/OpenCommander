@@ -452,13 +452,14 @@ enum UIFeatureSelfTest {
         state.right.navigate(to: dl.deletingLastPathComponent())
         await wait(0.6)
         shot("29-wykres-predkosci", shots)
-        for t in AppTheme.allCases {
+        let looks = [AppTheme(mode: .dark, choice: .blue), AppTheme(mode: .light, choice: .blue), AppTheme(mode: .auto, choice: .system),
+                     AppTheme(mode: .dark, choice: .purple), AppTheme(mode: .light, choice: .orange)]
+        for t in looks {
             state.theme = t
             await wait(0.9)
-            check(NSApp.appearance?.name == t.appearance?.name, "motyw „\(t.title)”")
-            shot("30-motyw-\(t.rawValue)", shots)
+            check(NSApp.appearance?.name == t.appearance?.name, "motyw: wygląd „\(t.mode.title)”, akcent „\(t.choice.title)”")
             // Pasek boczny ma własną warstwę i nie wychodzi w `cacheDisplay` — skrypt może zrobić zrzut tego okna po numerze.
-            print("OKNO \(mainWindow?.windowNumber ?? 0) \(t.rawValue)"); fflush(stdout)
+            print("OKNO \(mainWindow?.windowNumber ?? 0) \(t.mode.rawValue)-\(t.choice.rawValue)"); fflush(stdout)
             await wait(1.2)
         }
         check(state.operations.jobs.first { $0.id == op.id }?.state == .running, "transfer trwa podczas zmiany motywów")
@@ -466,7 +467,7 @@ enum UIFeatureSelfTest {
         await state.operations.waitUntilIdle()
         check(await until(3) { DockProgress.shown == nil && NSApp.dockTile.contentView == nil }, "po zakończeniu ikona w Docku wraca do normy")
 
-        state.theme = .nord
+        state.theme = AppTheme(mode: .dark, choice: .purple)
         state.active = .right
         state.setIconView(true)
         await wait(0.9)
@@ -476,6 +477,50 @@ enum UIFeatureSelfTest {
         for _ in 0..<4 { state.togglePanel(.left); await wait(0.07) }
         await wait(0.6)
         check(!state.panelVisibility.isSinglePanel && tables(mainWindow!).count == 2, "szybkie ukrywanie i pokazywanie panelu: oba panele na miejscu (tabel: \(mainWindow.map { tables($0).count } ?? -1))")
+        // Kolory akcentu: zaznaczenie pod białym tekstem musi być czytelne w jasnym i ciemnym wyglądzie.
+        for choice in AccentChoice.allCases {
+            for name in [NSAppearance.Name.aqua, .darkAqua] {
+                var ratio = 0.0
+                NSAppearance(named: name)?.performAsCurrentDrawingAppearance { ratio = AppTheme.contrast(AppTheme(mode: .auto, choice: choice).selectionColor, .white) }
+                check(ratio >= 4.5, "akcent „\(choice.title)” (\(name == .aqua ? "jasny" : "ciemny")): zaznaczenie pod białym tekstem, kontrast \(String(format: "%.1f", ratio))")
+            }
+        }
+        // Menu „Motyw”: jest w pasku menu, pokazuje bieżący wybór i zmienia motyw.
+        if let menu = NSApp.mainMenu?.items.first(where: { $0.title == "Motyw" })?.submenu {
+            state.appearanceMode = .dark
+            state.accentChoice = .system
+            menu.update()
+            func item(_ title: String) -> (Int, NSMenuItem)? { menu.items.enumerated().first { $0.element.title == title }.map { ($0.offset, $0.element) } }
+            check(["Automatycznie", "Jasny", "Ciemny"].allSatisfy { item($0) != nil } && AccentChoice.allCases.allSatisfy { item($0.title) != nil },
+                  "menu Motyw ma tryby wyglądu i wszystkie kolory akcentu (pozycji: \(menu.items.count))")
+            check(item("Ciemny")?.1.state == .on && item("Jasny")?.1.state == .off, "menu Motyw zaznacza bieżący wygląd")
+            check(item("Fioletowy")?.1.image != nil && item("Fioletowy")?.1.image?.isTemplate == false, "pozycje kolorów mają kolorową próbkę")
+            if let (i, _) = item("Jasny") { menu.performActionForItem(at: i) }
+            check(state.appearanceMode == .light, "wybór „Jasny” w menu zmienia wygląd (\(state.appearanceMode.rawValue))")
+            if let (i, _) = item("Fioletowy") { menu.performActionForItem(at: i) }
+            check(state.accentChoice == .purple, "wybór „Fioletowy” w menu zmienia akcent (\(state.accentChoice.rawValue))")
+            await wait(0.6)
+            check(NSApp.appearance?.name == NSAppearance.Name.aqua, "wygląd aplikacji idzie za menu")
+        } else {
+            check(false, "w pasku menu jest menu „Motyw”")
+        }
+        check(mainWindow?.toolbar?.items.contains { $0.label == "Motyw" || $0.itemIdentifier.rawValue.contains("Motyw") } == true, "na pasku narzędzi jest menu Motyw")
+        // Liquid Glass: przełączanie w trakcie pracy nie rozjeżdża układu (oba panele, także przy jednym ukrytym).
+        if LiquidGlass.isSupported {
+            check(state.glassOn, "szkło włączone domyślnie")
+            for on in [false, true] {
+                state.useGlass = on
+                await wait(0.9)
+                check(state.glassOn == on && tables(mainWindow!).count == 2, "szkło \(on ? "włączone" : "wyłączone"): oba panele na miejscu (tabel: \(mainWindow.map { tables($0).count } ?? -1))")
+            }
+            state.togglePanel(.left)
+            await wait(0.8)
+            check(state.panelVisibility.isSinglePanel && tables(mainWindow!).count == 1, "szkło: jeden panel na całą szerokość")
+            shot("33-szklo-jeden-panel", shots)
+            state.togglePanel(.left)
+            await wait(0.8)
+            check(tables(mainWindow!).count == 2, "szkło: powrót do dwóch paneli")
+        }
         state.active = .left
         state.sheet = .editConnection(connection)
         _ = await until(3) { sheetWindow() != nil }

@@ -5,10 +5,11 @@ import OpenCommanderCore
 /// Osobny widok, więc zmiana zaznaczenia przelicza tylko ten pasek (i tabelę), a nie cały panel.
 struct PanelStatusBar: View {
     let panel: PanelState
+    @Environment(\.glass) private var glass
 
     var body: some View {
         VStack(spacing: 0) {
-            Divider()
+            if !glass { Divider() }
             HStack(spacing: 8) {
                 Text(statusText).lineLimit(1)
                 Spacer(minLength: 8)
@@ -19,8 +20,9 @@ struct PanelStatusBar: View {
                 }
             }
             .font(.caption).foregroundStyle(.secondary)
-            .padding(.horizontal, 10).padding(.vertical, 5)
+            .padding(.horizontal, glass ? 14 : 10).padding(.vertical, glass ? 6 : 5)
             .barBackground()
+            .glassBackground(in: Capsule())
         }
         .accessibilityElement(children: .combine)
     }

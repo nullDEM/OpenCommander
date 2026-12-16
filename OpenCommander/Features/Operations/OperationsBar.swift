@@ -5,6 +5,8 @@ import OpenCommanderCore
 /// Zwijany obszar kolejki operacji. Postęp jest liczony w elementach, nie w bajtach.
 struct OperationsBar: View {
     let state: AppState
+    @Environment(\.glass) private var glass
+    @State private var listHeight: CGFloat = 0
 
     var body: some View {
         let ops = state.operations
@@ -14,12 +16,12 @@ struct OperationsBar: View {
                 Text(activity).font(.caption).foregroundStyle(.secondary)
                 Spacer()
             }
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .barBackground()
+            .padding(.horizontal, 12).padding(.vertical, glass ? 7 : 4)
+            .floatingBar(cornerRadius: 14)
         }
         if !ops.jobs.isEmpty {
             VStack(spacing: 0) {
-                Divider()
+                if !glass { Divider() }
                 HStack {
                     Button {
                         withAnimation(Motion.standard) { state.operationsExpanded.toggle() }
@@ -34,7 +36,7 @@ struct OperationsBar: View {
                         Button("Wyczyść zakończone") { ops.clearFinished() }.font(.caption).buttonStyle(.link)
                     }
                 }
-                .padding(.horizontal, 10).padding(.vertical, 4)
+                .padding(.horizontal, glass ? 14 : 10).padding(.vertical, glass ? 7 : 4)
 
                 if state.operationsExpanded {
                     ScrollView {
@@ -49,11 +51,14 @@ struct OperationsBar: View {
                         }
                         .padding(.horizontal, 10).padding(.bottom, 8)
                         .animation(Motion.standard, value: ops.jobs.map(\.id))
+                        .background(GeometryReader { Color.clear.preference(key: ContentHeightKey.self, value: $0.size.height) })
                     }
-                    .frame(maxHeight: 190)
+                    // Tyle miejsca, ile zajmują zadania (do 190 pt), zamiast stałej, w większości pustej wysokości.
+                    .frame(height: listHeight > 0 ? min(listHeight, 190) : 190)
+                    .onPreferenceChange(ContentHeightKey.self) { listHeight = $0 }
                 }
             }
-            .barBackground()
+            .floatingBar(cornerRadius: 18)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }

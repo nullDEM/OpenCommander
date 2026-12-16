@@ -5,6 +5,7 @@ import OpenCommanderCore
 struct TabBar: View {
     let tabs: PanelTabs
     let state: AppState
+    @Environment(\.glass) private var glass
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -23,7 +24,7 @@ struct TabBar: View {
             }
             .padding(.horizontal, 6).padding(.vertical, 3)
         }
-        .frame(height: 30)
+        .frame(height: glass ? 34 : 30)
         .barBackground()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Karty panelu")
