@@ -367,5 +367,14 @@
     "replace": "!taken.insert(key).inserted {",
     "tests": "AuditFixesTests/testNamesDifferingOnlyInCaseAreReportedNotOverwritten",
     "covers": []
+  },
+  {
+    "id": "closed-channel-keeps-partial",
+    "rule": "A dropped SFTP connection is reported as lost, so the partial file is kept for resuming.",
+    "file": "Sources/OpenCommanderRemote/SFTP/SFTPProvider.swift",
+    "find": "case .ioOnClosedChannel, .alreadyClosed,",
+    "replace": "case .alreadyClosed,",
+    "tests": "ResumeAndKeysTests/testDroppedChannelIsConnectionLostNotFailedConnection",
+    "covers": []
   }
 ]

@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import NIOCore
 import NIOSSH
 @testable import OpenCommanderRemote
 @testable import OpenCommanderCore
@@ -159,6 +160,17 @@ final class ResumeAndKeysTests: XCTestCase {
         XCTAssertEqual(r.completedCount, 1, r.summary)
         XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent("duży.bin")), Self.pattern(1_500_000, seed: 3))
         XCTAssertTrue(leftovers(work).isEmpty)
+    }
+
+    /// Zerwanie może dotrzeć jako błąd kanału NIO albo gniazda — każde ma zostawić część do wznowienia.
+    func testDroppedChannelIsConnectionLostNotFailedConnection() {
+        let closed: [ChannelError] = [.ioOnClosedChannel, .alreadyClosed, .outputClosed, .inputClosed, .eof]
+        for e in closed { XCTAssertEqual(SFTPProvider.map(e, secrets: [], host: "h"), .connectionLost, "\(e)") }
+        for code in [ECONNRESET, EPIPE, ENOTCONN, ECONNABORTED] {
+            XCTAssertEqual(SFTPProvider.map(IOError(errnoCode: code, reason: "read"), secrets: [], host: "h"), .connectionLost, "errno \(code)")
+        }
+        let refused = SFTPProvider.map(IOError(errnoCode: ECONNREFUSED, reason: "connect"), secrets: [], host: "h")
+        XCTAssertFalse(RemoteTransferEngine.isInterruption(refused), "odmowa połączenia to nie zerwanie transferu")
     }
 
     // MARK: Klucze ECDSA

@@ -407,6 +407,16 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
             default: return .invalidResponse("\(s)")
             }
         }
+        // Po typie, nie po opisie: opis NIO to „I/O on closed channel”, więc zerwanie w złej chwili wyglądało jak nieudane
+        // łączenie i silnik kasował część pliku, którą można było wznowić.
+        if let c = error as? ChannelError {
+            switch c {
+            case .ioOnClosedChannel, .alreadyClosed, .outputClosed, .inputClosed, .eof: return .connectionLost
+            default: break
+            }
+        }
+        if let ssh = error as? NIOSSHError, ssh.type == .tcpShutdown { return .connectionLost }
+        if let io = error as? IOError, [ECONNRESET, EPIPE, ENOTCONN, ECONNABORTED].contains(io.errnoCode) { return .connectionLost }
         if let k = error as? SSHKeyDetectionError { return .invalidProfile(k.localizedDescription) }
         let text = "\(error)"
         let lower = text.lowercased()
