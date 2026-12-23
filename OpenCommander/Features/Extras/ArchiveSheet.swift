@@ -86,7 +86,7 @@ struct ArchiveSheet: View {
         .frame(minWidth: 620, minHeight: 480)
         .task {
             do { entries = try await ArchiveTool.list(archive) }
-            catch { failure = "Nie udało się odczytać archiwum: \(error.localizedDescription)" }
+            catch { failure = tr("Nie udało się odczytać archiwum: \(error.localizedDescription)") }
         }
     }
 }

@@ -158,7 +158,7 @@ final class AuditFixesTests: TempDirTestCase {
 }
 
 /// Zgłasza błąd przy pobieraniu wskazanego pliku.
-private final class BreakOnDownload: FileProvider, @unchecked Sendable {
+final class BreakOnDownload: FileProvider, @unchecked Sendable {
     let base: FakeProvider, name: String, error: NetworkError
     init(base: FakeProvider, name: String, error: NetworkError) { self.base = base; self.name = name; self.error = error }
     var capabilities: ProviderCapabilities { base.capabilities }

@@ -9,48 +9,50 @@ import OpenCommanderCore
 @available(macOS 15.0, *)
 @MainActor
 enum UIFeatureSelfTest {
-    private static var failures = 0
+    static var failures = 0
     private static var started = false
 
     static func startIfRequested(_ state: AppState) {
         let env = ProcessInfo.processInfo.environment
-        guard env["OC_UI_SELFTEST"] == "features", !started, let dir = env["OC_FEATURES_DIR"] else { return }
+        let mode = env["OC_UI_SELFTEST"]
+        guard mode == "features" || mode == "new", !started, let dir = env["OC_FEATURES_DIR"] else { return }
         started = true
         Task { @MainActor in
-            await run(state, data: URL(fileURLWithPath: dir, isDirectory: true), shots: env["OC_SHOT_DIR"])
+            let data = URL(fileURLWithPath: dir, isDirectory: true)
+            if mode == "new" { await runNew(state, data: data, shots: env["OC_SHOT_DIR"]) } else { await run(state, data: data, shots: env["OC_SHOT_DIR"]) }
             print("SELFTEST FUNKCJI KONIEC: \(failures == 0 ? "OK" : "BŁĘDÓW: \(failures)")")
             fflush(stdout)
             exit(failures == 0 ? 0 : 1)
         }
     }
 
-    private static func check(_ ok: Bool, _ what: String) {
+    static func check(_ ok: Bool, _ what: String) {
         if !ok { failures += 1 }
         print("\(ok ? "✔" : "✘") \(what)")
         fflush(stdout)
     }
 
-    private static func wait(_ s: Double = 0.4) async { try? await Task.sleep(for: .seconds(s)) }
+    static func wait(_ s: Double = 0.4) async { try? await Task.sleep(for: .seconds(s)) }
 
     /// Czeka, aż warunek będzie spełniony (najwyżej `timeout` sekund).
-    private static func until(_ timeout: Double = 5, _ cond: () -> Bool) async -> Bool {
+    static func until(_ timeout: Double = 5, _ cond: () -> Bool) async -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end { if cond() { return true }; await wait(0.1) }
         return cond()
     }
 
-    private static var mainWindow: NSWindow? { NSApp.windows.first { $0.isVisible && $0.sheetParent == nil && $0.frame.width > 600 } }
+    static var mainWindow: NSWindow? { NSApp.windows.first { $0.isVisible && $0.sheetParent == nil && $0.frame.width > 600 } }
 
-    private static func shot(_ name: String, _ dir: String?, window: NSWindow? = nil) {
+    static func shot(_ name: String, _ dir: String?, window: NSWindow? = nil) {
         guard let dir, let w = window ?? mainWindow, let view = w.contentView?.superview ?? w.contentView else { return }
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent(name + ".png"))
     }
 
-    private static func sheetWindow() -> NSWindow? { mainWindow?.attachedSheet }
+    static func sheetWindow() -> NSWindow? { mainWindow?.attachedSheet }
 
-    private static func key(_ window: NSWindow, _ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags = []) async {
+    static func key(_ window: NSWindow, _ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags = []) async {
         let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                   windowNumber: window.windowNumber, context: nil, characters: chars,
                                   charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
@@ -59,7 +61,7 @@ enum UIFeatureSelfTest {
     }
 
     /// Wpisuje tekst do pola z fokusem (edytor pola okna).
-    private static func type(_ window: NSWindow, _ text: String, replacing: Bool = true) async {
+    static func type(_ window: NSWindow, _ text: String, replacing: Bool = true) async {
         guard let editor = window.firstResponder as? NSTextView else { check(false, "pole tekstowe ma fokus"); return }
         if replacing { editor.selectAll(nil) }
         editor.insertText(text, replacementRange: editor.selectedRange())
@@ -557,7 +559,7 @@ enum UIFeatureSelfTest {
         await wait(0.6)
     }
 
-    private static func tables(_ window: NSWindow) -> [NSTableView] {
+    static func tables(_ window: NSWindow) -> [NSTableView] {
         var found: [NSTableView] = []
         func walk(_ v: NSView) { if let t = v as? NSTableView, t.numberOfColumns >= 4 { found.append(t) }; v.subviews.forEach(walk) }
         if let content = window.contentView { walk(content) }

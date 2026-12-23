@@ -15,6 +15,7 @@ struct ConnectionsManagerSheet: View {
             HStack {
                 Text("Połączenia").font(.headline)
                 Spacer()
+                Button("Importuj…") { state.sheet = .importServers }
                 Button { state.sheet = .editConnection(nil) } label: { Label("Nowe połączenie", systemImage: "plus") }
             }
             if manager.profiles.isEmpty {
@@ -49,5 +50,5 @@ struct ConnectionsManagerSheet: View {
         }
     }
 
-    private var deleteTitle: String { "Usunąć połączenie „\(pendingDelete?.name ?? "")”?" }
+    private var deleteTitle: String { tr("Usunąć połączenie „\(pendingDelete?.name ?? "")”?") }
 }

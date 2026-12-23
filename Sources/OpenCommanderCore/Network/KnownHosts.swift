@@ -29,24 +29,24 @@ public enum KnownHosts {
             var fields = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
             if let marker = fields.first, marker.hasPrefix("@") {
                 result.skipped.append(Skipped(line: lineNo, reason: marker == "@revoked"
-                    ? "klucz oznaczony jako unieważniony (@revoked)" : "certyfikaty urzędu (\(marker)) nie są obsługiwane"))
+                    ? tr("klucz oznaczony jako unieważniony (@revoked)") : tr("certyfikaty urzędu (\(marker)) nie są obsługiwane")))
                 continue
             }
-            guard fields.count >= 3 else { result.skipped.append(Skipped(line: lineNo, reason: "niepełny wiersz")); continue }
+            guard fields.count >= 3 else { result.skipped.append(Skipped(line: lineNo, reason: tr("niepełny wiersz"))); continue }
             let hostsField = fields.removeFirst(), type = fields.removeFirst(), b64 = fields.removeFirst()
             if hostsField.hasPrefix("|") {
-                result.skipped.append(Skipped(line: lineNo, reason: "nazwa hosta zahaszowana — nie da się jej odczytać")); continue
+                result.skipped.append(Skipped(line: lineNo, reason: tr("nazwa hosta zahaszowana — nie da się jej odczytać"))); continue
             }
             guard supportedKeyTypes.contains(type) else {
-                result.skipped.append(Skipped(line: lineNo, reason: "nieobsługiwany typ klucza „\(type)”")); continue
+                result.skipped.append(Skipped(line: lineNo, reason: tr("nieobsługiwany typ klucza „\(type)”"))); continue
             }
             guard let blob = Data(base64Encoded: b64), blobKeyType(blob) == type else {
-                result.skipped.append(Skipped(line: lineNo, reason: "uszkodzony klucz")); continue
+                result.skipped.append(Skipped(line: lineNo, reason: tr("uszkodzony klucz"))); continue
             }
             let fp = fingerprint(blob)
             for name in hostsField.split(separator: ",").map(String.init) {
                 guard let (host, port) = hostAndPort(name) else {
-                    result.skipped.append(Skipped(line: lineNo, reason: "wzorzec „\(name)” — importowane są tylko konkretne nazwy"))
+                    result.skipped.append(Skipped(line: lineNo, reason: tr("wzorzec „\(name)” — importowane są tylko konkretne nazwy")))
                     continue
                 }
                 let info = HostKeyInfo(host: host, port: port, keyType: type, fingerprint: fp)

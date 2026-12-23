@@ -116,7 +116,10 @@ struct FSDelegate: SFTPDelegate {
         return [SFTPPathComponent(filename: p, longname: p, attributes: .none)]
     }
     func openDirectory(atPath path: String, context: SSHContext) async throws -> SFTPDirectoryHandle { FSDirHandle(url: url(path)) }
-    func setFileAttributes(to attributes: SFTPFileAttributes, atPath path: String, context: SSHContext) async throws -> SFTPStatusCode { .ok }
+    func setFileAttributes(to attributes: SFTPFileAttributes, atPath path: String, context: SSHContext) async throws -> SFTPStatusCode {
+        guard let mode = attributes.permissions else { return .ok }
+        do { try FileManager.default.setAttributes([.posixPermissions: Int(mode & 0o7777)], ofItemAtPath: url(path).path); return .ok } catch { return .failure }
+    }
     func addSymlink(linkPath: String, targetPath: String, context: SSHContext) async throws -> SFTPStatusCode {
         do { try FileManager.default.createSymbolicLink(atPath: url(linkPath).path, withDestinationPath: url(targetPath).path); return .ok } catch { return .failure }
     }

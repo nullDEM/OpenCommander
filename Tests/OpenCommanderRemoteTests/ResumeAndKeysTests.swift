@@ -220,6 +220,19 @@ final class ResumeAndKeysTests: XCTestCase {
         XCTAssertEqual(trusted.first?.fingerprint, expected.fingerprint)
     }
 
+    /// `openssl ecparam -genkey` dopisuje przed kluczem blok `EC PARAMETERS`.
+    func testECDSAKeyWithParametersBlockIsRead() throws {
+        let openssl = "/usr/bin/openssl"
+        guard FileManager.default.isExecutableFile(atPath: openssl) else { throw XCTSkip("brak \(openssl)") }
+        for curve in ["prime256v1", "secp384r1", "secp521r1"] {
+            let key = work.appendingPathComponent(curve + ".pem")
+            XCTAssertEqual(try run(openssl, ["ecparam", "-name", curve, "-genkey", "-out", key.path]), 0)
+            let text = try String(contentsOf: key, encoding: .utf8)
+            XCTAssertTrue(text.contains("BEGIN EC PARAMETERS"), curve)
+            XCTAssertNotNil(try ECDSAKeyLoader.load(text, passphrase: nil), curve)
+        }
+    }
+
     func testEncryptedPKCS8ECDSAKeyNeedsTheRightPassphrase() async throws {
         let openssl = "/usr/bin/openssl"
         guard FileManager.default.isExecutableFile(atPath: openssl) else { throw XCTSkip("brak \(openssl)") }

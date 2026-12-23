@@ -18,6 +18,7 @@ struct PanelContextMenu: View {
             if !panel.isRemote {
                 Button("Mapa zajętości tego folderu…") { state.active = panel.side; panel.selection = []; state.requestDiskUsage() }
             }
+            if panel.isRemote { Button("Znajdź resztki na serwerze…") { state.active = panel.side; state.requestLeftovers() } }
             Button(state.showHidden ? "Ukryj pliki ukryte" : "Pokaż pliki ukryte") { state.setShowHidden(!state.showHidden) }
         } else {
             selectionItems(entries)
@@ -54,6 +55,14 @@ struct PanelContextMenu: View {
         }
         if entries.contains(where: { !$0.isDirectory }) {
             Button(panel.isRemote ? "Edytuj kopię (F4)" : "Edytuj (F4)") { state.select(ids, in: panel); state.editSelection() }
+        }
+        if entries.count == 1, state.canFinishDownload(entries[0]) {
+            Button("Dokończ pobieranie z serwera") { state.finishDownload(entries[0]) }
+        }
+        Button("Uprawnienia…") { state.select(ids, in: panel); state.requestPermissions() }
+            .disabled(entries.allSatisfy(\.isSymbolicLink))
+        if !panel.isRemote, entries.contains(where: { !$0.isDirectory }) {
+            Button("Sumy kontrolne SHA-256…") { state.select(ids, in: panel); state.requestChecksums() }
         }
         Button("Informacje") { state.select(ids, in: panel); state.showInspector = true }
         if entries.count == 1, entries[0].isNavigable, !panel.isRemote {
@@ -96,8 +105,8 @@ struct PanelContextMenu: View {
     }
 
     private var copyTitle: String {
-        if panel.isRemote { "Pobierz do drugiego panelu" }
-        else if state.panel(panel.side.other).isRemote { "Wyślij na serwer (drugi panel)" }
-        else { "Kopiuj do drugiego panelu" }
+        if panel.isRemote { tr("Pobierz do drugiego panelu") }
+        else if state.panel(panel.side.other).isRemote { tr("Wyślij na serwer (drugi panel)") }
+        else { tr("Kopiuj do drugiego panelu") }
     }
 }

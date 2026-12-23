@@ -67,13 +67,13 @@ struct FunctionKeyBar: View {
 
     private func keys(_ p: PanelState, _ hasSel: Bool) -> some View {
         HStack(spacing: glass ? 5 : 4) {
-            key("F2", "Zmień nazwę", enabled: p.selection.count == 1) { state.requestRename() }
-            key("F3", "Podgląd", enabled: true) { state.togglePreview() }
-            key("F4", "Edytuj", enabled: hasSel && !p.isRemote) { state.editSelection() }
-            key("F5", "Kopiuj", enabled: state.canCopy) { state.transferSelection(.copy) }
-            key("F6", "Przenieś", enabled: state.canMove) { state.transferSelection(.move) }
-            key("F7", "Nowy folder", enabled: true) { state.requestNewFolder() }
-            key("F8", p.isRemote ? "Usuń" : "Do Kosza", enabled: hasSel) { state.requestTrash() }
+            key("F2", tr("Zmień nazwę"), enabled: p.selection.count == 1) { state.requestRename() }
+            key("F3", tr("Podgląd"), enabled: true) { state.togglePreview() }
+            key("F4", tr("Edytuj"), enabled: hasSel && !p.isRemote) { state.editSelection() }
+            key("F5", tr("Kopiuj"), enabled: state.canCopy) { state.transferSelection(.copy) }
+            key("F6", tr("Przenieś"), enabled: state.canMove) { state.transferSelection(.move) }
+            key("F7", tr("Nowy folder"), enabled: true) { state.requestNewFolder() }
+            key("F8", p.isRemote ? tr("Usuń") : tr("Do Kosza"), enabled: hasSel) { state.requestTrash() }
             key("⌥⌘T", "Terminal", enabled: !p.isRemote) { state.openTerminal() }
         }
     }

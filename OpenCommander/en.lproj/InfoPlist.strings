@@ -1,0 +1,1 @@
+"NSAppleEventsUsageDescription" = "OpenCommander asks Finder to move files to the Trash that macOS does not let the app reach directly (for example files received in Messages). It does so only when you ask.";

@@ -11,7 +11,7 @@ No Electron, no account, no telemetry: the app only connects to servers you add 
   <sub>Live folder sizes and size bars (light theme).</sub>
 </p>
 
-> The user interface is currently in Polish. A Polish version of this README is in
+> The user interface is in Polish and English (View → Language, or your macOS language). A Polish version of this README is in
 > [docs/README.pl.md](docs/README.pl.md).
 
 ## Status
@@ -29,6 +29,11 @@ moved to the Trash by an app without Full Disk Access. In that case OpenCommande
 (Automation consent, local volumes only); you can also grant Full Disk Access yourself.
 
 ## What's new (December 2026)
+- **More for servers:** compare a folder with a server and send only the changes, one-click server backups, finishing
+  an interrupted folder download, a skip list, a speed limit, permissions (chmod), cleaning up leftovers, import from
+  FileZilla and `~/.ssh/config`, dragging files from a server to Finder.
+- **Every day:** undo for renames and moves (⌘Z), selecting by pattern, SHA-256 checksums, notifications, file type
+  colors, list density, a Finder service, Shortcuts actions and an English interface.
 - **Servers:** open and edit files straight from a server and send them back after a confirmation, parallel
   transfers, resuming interrupted files, ECDSA keys, trust import from `known_hosts`.
 - **Looking at files:** icon view with thumbnails, live preview pane (F3), live folder sizes, disk usage map.
@@ -99,9 +104,13 @@ Transparency on, macOS makes the glass opaque by itself. On macOS 14.4–25, or 
 | Archives | Double-click a ZIP / TAR / 7z / RAR… to browse it like a folder; extract or compress to ZIP with the system's `bsdtar` / `ditto` / `zip` (never overwriting, entries cannot escape the target) |
 | Finder tags | Colored dots in the list, a Tags menu, `tag:` filter |
 | Content and metadata search | In the filter bar: search file contents through the Spotlight index (the app does not read the files itself), and quick filters by kind, modification date and size |
-| Operation history | ⌘Y: what was copied, moved, trashed, extracted, put back — from where to where, with the result; a record only, no undo |
+| Undo | ⌘Z takes back a rename or a move on this Mac (last 20, current session) if nothing changed there since; it never overwrites |
+| Selecting | By pattern (⇧⌘A, `*.jpg, *.png`), invert (⇧⌘I), all files with the same extension |
+| Permissions and checksums | chmod for local files and SFTP / FTP servers, also for whole folders; SHA-256 of selected files and checking against a `.sha256` file |
+| Outside the app | "Open in OpenCommander" in Finder's Services menu, Shortcuts actions (open a folder, run a server backup), notifications for long operations, errors and questions when the app is in the background |
+| Operation history | ⌘Y: what was copied, moved, trashed, extracted, put back — from where to where, with the result; a record only (undo is ⌘Z, above) |
 | Terminal and paths | ⌥⌘T opens Terminal (or iTerm, Ghostty, Warp…) in the folder; "Copy path as" (quoted, `~`, `file://`, name, parent) |
-| Appearance | Appearance (automatic, light, dark) and the macOS accent colors (menu Motyw), Liquid Glass on macOS 26+, size bars in the Size column, short animations (off with Reduce Motion), a transfer speed chart, progress on the Dock icon, volume usage in the sidebar, a color for every server |
+| Appearance | Appearance (automatic, light, dark) and the macOS accent colors (menu Motyw), Liquid Glass on macOS 26+, size bars in the Size column, optional file type colors and three list densities, short animations (off with Reduce Motion), a transfer speed chart, progress on the Dock icon, volume usage in the sidebar, a color for every server |
 | Function keys | Total Commander style: F2 rename, F3 preview, F4 edit, F5 copy, F6 move, F7 new folder, F8 Trash, with an optional key bar |
 | Clipboard and drag and drop | ⌘C / ⌘V (also with Finder), dragging between panels and from Finder |
 | Batch rename | ⇧⌘R with a before → after preview and collision blocking |
@@ -127,6 +136,7 @@ sidebar connects and opens its start folder in the active panel.
 | Login | password, key (Ed25519 / RSA / ECDSA, also with a passphrase — see limitations) | password, anonymous | password, anonymous | password (Basic / Digest), anonymous |
 | List, download, upload | ✅ | ✅ (MLSD, LIST as a heuristic fallback) | ✅ | ✅ |
 | New folder, rename, delete | ✅ | ✅ | ✅ | ✅ |
+| Permissions (chmod) | ✅ | if the server supports `SITE CHMOD` | if the server supports `SITE CHMOD` | ❌ |
 | Resuming interrupted transfers (on request, verified) | download + upload | download + upload | download + upload | download only (server must support Range) |
 | Parallel transfers inside a folder | separate connections | separate connections | separate connections | shared connection |
 | Moving between local and remote | ❌ (copy only) | ❌ | ❌ | ❌ |
@@ -144,13 +154,24 @@ What this means in practice:
 - **Resume** (*Wznów przerwane* in the operations bar) appears only after a single file was cut off by a lost
   connection or a timeout (not after cancelling or a data error). It continues only if the source still has the
   same size and date and the last up to 64 KiB of the partial copy match the source; otherwise the leftover (our own
-  `.opencommander-tmp-…` file) is removed and the file starts over. This is not a full checksum. Folders are
-  retried from the beginning; unresumed partial downloads are removed after 7 days.
+  `.opencommander-tmp-…` file) is removed and the file starts over. This is not a full checksum. Unresumed partial
+  downloads are removed after 7 days.
+- **Finishing a folder download:** when a folder download fails, what arrived stays in "name (niepełne)" ("(incomplete)"
+  in English). Right-click it → *Dokończ pobieranie z serwera* fetches only the missing files (name and size are
+  compared, not the contents). A file of a different size is left alone and reported.
+- **Comparing with a server** (⇧⌘K with a server in one panel) sends or fetches only new and changed files. It compares
+  size and date, not contents, and never deletes anything on the server.
+- **Server backups** (*Połączenia → Kopie serwera…*): each run makes a new dated folder; unchanged files come from the
+  previous backup, so only changes are downloaded. Old backups are never deleted by the app.
+- **Skip list and speed limit** (*Połączenia → Ustawienia transferów…*): patterns such as `node_modules` or `*.log` (off by
+  default), and one limit shared by all server connections.
+- **Two lanes:** a long server transfer does not hold up copying on this Mac, unless both touch the same files.
+- Downloaded files keep the server's modification date when the server gives a reliable one.
 - **Parallel transfers:** files inside a folder go 1–4 at a time (*Połączenia → Równoległe transfery*, default 3).
   SFTP and FTP open extra connections with the same credentials and close them afterwards; if one cannot connect
   the transfer continues with fewer.
 - **Opening a file from a server** (double-click, *Otwórz (pobierz kopię)*, F4 to edit) downloads a working copy
-  into a new folder under the app's Caches and opens it. A bar shows changed copies; **Wyślij na serwer…** asks
+  into a new folder in the app's Application Support and opens it. The list survives a restart. A bar shows changed copies; **Wyślij na serwer…** asks
   first (server, path, a warning when the file on the server changed since the download, no Trash on servers) and
   replaces the server file through the same temporary-name upload. Nothing is sent automatically. Closing a copy
   with unsent changes asks; closed copies go to the Trash.
@@ -178,7 +199,7 @@ What this means in practice:
   no redirects to another host, no HTTPS to HTTP downgrade, credentials only to the host of the base address.
 
 ### Limitations
-- Resume works for single files only (not folders) and is verified by size, date and a 64 KiB overlap, not a full
+- Resume inside a file works for single files and is verified by size, date and a 64 KiB overlap, not a full
   checksum. WebDAV cannot resume uploads. SFTP sends data sequentially in 32 KiB chunks per connection, so on
   high-latency links a single file is slower than with the OpenSSH client.
 - SFTP keys: Ed25519 and RSA in OpenSSH format (also encrypted), ECDSA P-256/384/521 in OpenSSH format
@@ -189,9 +210,10 @@ What this means in practice:
 - FTP: without MLSD the times from `LIST` are approximate and unusual list formats are skipped and counted, not
   guessed. One connection, operations run one at a time. File names are UTF-8. FTPS is capped at TLS 1.2
   because many servers (for example ProFTPD) require TLS session reuse on the data channel.
-- WebDAV: no locking (LOCK) and no PROPPATCH; with Digest authentication an upload body may be sent twice.
-- Remote items have no Quick Look, no "Reveal in Finder" and no favorites; batch rename, folder comparison and
-  duplicates work on local folders only.
+- FTP servers without MLSD give no reliable dates: a server backup then downloads everything, and a comparison goes by size.
+- WebDAV: no locking (LOCK), no PROPPATCH and no permissions; a changed speed limit applies to uploads from the next file; with Digest authentication an upload body may be sent twice.
+- Remote items have no Quick Look, no "Reveal in Finder" and no favorites; batch rename and
+  duplicates work on local folders only. Two servers cannot be compared with each other.
 - A remote listing refreshes manually (⌘R) and after the app's own operations; there is no change watcher.
 - macOS may ask for local network access when you connect to devices on your LAN.
 - If a server drops the connection, the next action reconnects (asking for the password when it is not saved);
@@ -269,6 +291,8 @@ If the repository lives in an iCloud-synced folder (for example Documents), code
 | F5 / F6 | copy / move to the other panel |
 | ⌘C / ⌘V (also ⌥C / ⌥V) | copy / paste files |
 | ⌥⌘C | copy path |
+| ⌘Z | undo a rename or move |
+| ⇧⌘A / ⇧⌘I | select by pattern / invert the selection |
 | ⌘⌫ | move to Trash (with confirmation); on a server, delete after a separate confirmation |
 | ⌘E | eject the volume of the active panel |
 | ⌥⌘R | reveal in Finder |

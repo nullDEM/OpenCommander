@@ -12,6 +12,7 @@ public enum OperationError: Error, Equatable, Sendable, LocalizedError {
     case invalidName(String)
     case nameExists(String)
     case sourceNotRemoved(name: String, reason: String)
+    case sourcePartlyRemoved(name: String, reason: String)
     case trashFailed(name: String, reason: String)
     /// macOS odmówił dostępu do elementu przy przenoszeniu do Kosza (np. ochrona plików z Wiadomości/AirDrop, prywatność folderu).
     case trashAccessDenied(name: String, detail: String = "")
@@ -20,22 +21,24 @@ public enum OperationError: Error, Equatable, Sendable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .sourceMissing(let n): return "„\(n)” już nie istnieje (usunięty lub odłączony wolumin)."
-        case .destinationUnavailable(let n): return "Folder docelowy „\(n)” jest niedostępny."
-        case .permissionDenied(let n): return "Brak uprawnień do „\(n)”."
-        case .noSpace(let n): return "Brak miejsca na dysku podczas zapisu „\(n)”."
-        case .readOnlyVolume(let n): return "Wolumin jest tylko do odczytu („\(n)”)."
-        case .copyIntoItself(let n): return "Nie można skopiować ani przenieść folderu „\(n)” do niego samego lub jego podfolderu."
-        case .replaceWouldDestroySource(let n): return "Zastąpienie zniszczyłoby element źródłowy „\(n)”."
-        case .invalidName(let r): return "Nieprawidłowa nazwa: \(r)"
-        case .nameExists(let n): return "Element o nazwie „\(n)” już istnieje."
+        case .sourceMissing(let n): return tr("„\(n)” już nie istnieje (usunięty lub odłączony wolumin).")
+        case .destinationUnavailable(let n): return tr("Folder docelowy „\(n)” jest niedostępny.")
+        case .permissionDenied(let n): return tr("Brak uprawnień do „\(n)”.")
+        case .noSpace(let n): return tr("Brak miejsca na dysku podczas zapisu „\(n)”.")
+        case .readOnlyVolume(let n): return tr("Wolumin jest tylko do odczytu („\(n)”).")
+        case .copyIntoItself(let n): return tr("Nie można skopiować ani przenieść folderu „\(n)” do niego samego lub jego podfolderu.")
+        case .replaceWouldDestroySource(let n): return tr("Zastąpienie zniszczyłoby element źródłowy „\(n)”.")
+        case .invalidName(let r): return tr("Nieprawidłowa nazwa: \(r)")
+        case .nameExists(let n): return tr("Element o nazwie „\(n)” już istnieje.")
         case .sourceNotRemoved(let n, let r):
-            return "Skopiowano „\(n)”, ale nie udało się usunąć oryginału: \(r). Obie wersje pozostały."
-        case .trashFailed(let n, let r): return "Nie udało się przenieść „\(n)” do Kosza: \(r)"
+            return tr("Skopiowano „\(n)”, ale nie udało się usunąć oryginału: \(r). Obie wersje pozostały.")
+        case .sourcePartlyRemoved(let n, let r):
+            return tr("Skopiowano „\(n)”, ale oryginał usunięto tylko częściowo: \(r). Reszta oryginału została w dawnym miejscu.")
+        case .trashFailed(let n, let r): return tr("Nie udało się przenieść „\(n)” do Kosza: \(r)")
         case .trashAccessDenied(let n, let detail):
-            return "Nie udało się przenieść „\(n)” do Kosza: macOS odmówił dostępu do tego elementu. Zwykle chroni go system (np. plik odebrany w Wiadomościach lub przez AirDrop albo folder objęty ochroną prywatności). Nadaj aplikacji Pełny dostęp do dysku (Ustawienia systemowe → Prywatność i ochrona) albo usuń element w Finderze. Jeśli odmówiono aplikacji sterowania Finderem, zezwól na to w sekcji Automatyzacja." + (detail.isEmpty ? "" : " (Kod systemowy: \(detail))")
+            return tr("Nie udało się przenieść „\(n)” do Kosza: macOS odmówił dostępu do tego elementu. Zwykle chroni go system (np. plik odebrany w Wiadomościach lub przez AirDrop albo folder objęty ochroną prywatności). Nadaj aplikacji Pełny dostęp do dysku (Ustawienia systemowe → Prywatność i ochrona) albo usuń element w Finderze. Jeśli odmówiono aplikacji sterowania Finderem, zezwól na to w sekcji Automatyzacja.") + (detail.isEmpty ? "" : tr(" (Kod systemowy: \(detail))"))
         case .ejectFailed(let n, let r):
-            return "Nie udało się wysunąć „\(n)”: \(r)\nZamknij pliki otwarte z tego woluminu (także w innych aplikacjach) i spróbuj ponownie."
+            return tr("Nie udało się wysunąć „\(n)”: \(r)\nZamknij pliki otwarte z tego woluminu (także w innych aplikacjach) i spróbuj ponownie.")
         case .other(let n, let r): return "„\(n)”: \(r)"
         }
     }

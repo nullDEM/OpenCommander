@@ -59,8 +59,8 @@ struct DiskUsageSheet: View {
     }
 
     private var hoverText: String {
-        guard let h = hovered else { return "Kliknij folder, aby wejść głębiej. Rozmiary logiczne plików; dowiązania i inne woluminy pominięte." }
-        return "\(h.name) — \(ProgressFormat.bytes(h.size))" + (h.isDirectory ? " · \(h.fileCount.formatted()) plików" : "")
+        guard let h = hovered else { return tr("Kliknij folder, aby wejść głębiej. Rozmiary logiczne plików; dowiązania i inne woluminy pominięte.") }
+        return "\(h.name) — \(ProgressFormat.bytes(h.size))" + (h.isDirectory ? tr(" · \(h.fileCount.formatted()) plików") : "")
     }
 
     private var breadcrumb: some View {
@@ -110,9 +110,9 @@ struct DiskUsageSheet: View {
             do {
                 result = try await DiskUsage.scan(url) { n in Task { @MainActor in scanned = n } }
             } catch is CancellationError {
-                failure = "Przerwano skanowanie."
+                failure = tr("Przerwano skanowanie.")
             } catch {
-                failure = "Nie udało się przeskanować: \(error.localizedDescription)"
+                failure = tr("Nie udało się przeskanować: \(error.localizedDescription)")
             }
         }
     }

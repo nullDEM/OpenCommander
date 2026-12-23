@@ -64,10 +64,10 @@ public final class OperationHistory: @unchecked Sendable {
         let dest = op.destination.map { $0.isFileURL ? $0.path : $0.absoluteString }
         let result: String
         switch state {
-        case .completed: result = report?.summary ?? "gotowe"
-        case .completedWithIssues: result = "z błędami — " + (report?.summary ?? "")
-        case .failed: result = "nie powiodło się"
-        case .cancelled: result = "anulowano — " + (report?.summary ?? "nic nie wykonano")
+        case .completed: result = report?.summary ?? tr("gotowe")
+        case .completedWithIssues: result = tr("z błędami — ") + (report?.summary ?? "")
+        case .failed: result = tr("nie powiodło się")
+        case .cancelled: result = tr("anulowano — ") + (report?.summary ?? tr("nic nie wykonano"))
         default: result = "\(state)"
         }
         return Entry(title: op.title, names: op.sources.prefix(5).map(\.lastPathComponent), itemCount: op.sources.count,
@@ -81,12 +81,12 @@ public enum PathFormat: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .posix: return "Ścieżka"
-        case .quoted: return "Ścieżka w cudzysłowie (dla Terminala)"
-        case .tilde: return "Ścieżka z ~"
-        case .fileURL: return "Adres file://"
-        case .name: return "Sama nazwa"
-        case .parent: return "Folder nadrzędny"
+        case .posix: return tr("Ścieżka")
+        case .quoted: return tr("Ścieżka w cudzysłowie (dla Terminala)")
+        case .tilde: return tr("Ścieżka z ~")
+        case .fileURL: return tr("Adres file://")
+        case .name: return tr("Sama nazwa")
+        case .parent: return tr("Folder nadrzędny")
         }
     }
 

@@ -3,7 +3,7 @@
 > 🇬🇧 English version: [README.md](../README.md)
 
 **Natywny, dwupanelowy menedżer plików na macOS** (SwiftUI + AppKit), open source — pliki lokalne oraz serwery **SFTP, FTP, FTPS i WebDAV** w tych samych panelach.
-*(EN: a native dual-pane file manager for macOS with local files plus SFTP, FTP, FTPS and WebDAV. UI language: Polish.)*
+*(EN: a native dual-pane file manager for macOS with local files plus SFTP, FTP, FTPS and WebDAV. UI languages: Polish and English.)*
 
 <p align="center">
   <img src="screenshots/dark.png" alt="OpenCommander, motyw grafitowy: po lewej folder lokalny, po prawej serwer SFTP, trwa pobieranie z wykresem prędkości" width="900"><br>
@@ -22,6 +22,8 @@ Aplikacja **nie jest notaryzowana** ani podpisana certyfikatem dewelopera — zb
 Niektóre pliki są chronione przez macOS (np. odebrane w Wiadomościach lub przez AirDrop) i aplikacja bez Pełnego dostępu do dysku nie może ich przenieść do Kosza. Wtedy OpenCommander prosi o to Finder (zgoda na Automatyzację, tylko woluminy lokalne); możesz też sam nadać Pełny dostęp do dysku.
 
 ## Co nowego (grudzień 2026)
+- **Więcej dla serwerów:** porównanie folderu z serwerem i wysłanie samych zmian, kopia serwera jednym kliknięciem, dokańczanie przerwanego pobierania folderu, lista pomijanych, limit prędkości, uprawnienia (chmod), sprzątanie resztek, import z FileZilli i `~/.ssh/config`, przeciąganie plików z serwera do Findera.
+- **Na co dzień:** cofanie zmiany nazwy i przeniesienia (⌘Z), zaznaczanie według wzorca, sumy SHA-256, powiadomienia, kolory typów plików, gęstość listy, usługa w Finderze, akcje w Skrótach i angielski interfejs (Widok → Język).
 - **Serwery:** otwieranie i edycja plików prosto z serwera z odesłaniem po potwierdzeniu, równoległe transfery, wznawianie przerwanych plików, klucze ECDSA, import zaufania z `known_hosts`.
 - **Oglądanie plików:** widok ikon z miniaturami, panel podglądu na żywo (F3), rozmiary folderów na żywo, mapa zajętości.
 - **Praca z plikami:** archiwa, synchronizacja folderów, podgląd konfliktu z różnicami w tekście, wstrzymywanie kopiowania, „Odłóż z powrotem” z Kosza, tagi Findera, historia operacji.
@@ -79,9 +81,11 @@ Na **macOS 26 i nowszym** interfejs używa **Liquid Glass** (Motyw → Szkło (L
 - **Widok listy i ikon** (⌘1 / ⌘2, osobno dla każdego panelu): siatka miniatur Quick Look (zdjęcia, PDF, wideo) z rozmiarami i tagami.
 - **Panel podglądu na żywo** (F3): tekst i kod z kolorowaniem składni, Markdown, zdjęcia, PDF i wszystko, co pokazuje Quick Look.
 - **Szukanie w treści i po metadanych**: w pasku filtra szukanie w treści plików przez indeks Spotlight (aplikacja sama nie czyta plików) oraz szybkie filtry rodzaju, daty modyfikacji i rozmiaru.
-- **Historia operacji** (⌘Y): co, skąd, dokąd i z jakim wynikiem — tylko zapis, bez cofania.
+- **Historia operacji** (⌘Y): co, skąd, dokąd i z jakim wynikiem — tylko zapis (cofanie to ⌘Z).
+- **Zaznaczanie** według wzorca (⇧⌘A, `*.jpg, *.png`), odwracanie (⇧⌘I) i wszystkie pliki z tym samym rozszerzeniem.
+- **Poza aplikacją**: „Otwórz w OpenCommanderze” w menu Usługi Findera, akcje w Skrótach (otwórz folder, wykonaj kopię serwera), powiadomienia o długich operacjach, błędach i pytaniach, gdy aplikacja jest w tle.
 - **Terminal i ścieżki**: ⌥⌘T otwiera Terminal (albo iTerm, Ghostty, Warp…) w folderze; „Kopiuj ścieżkę jako” (w cudzysłowie, z `~`, `file://`, sama nazwa, folder nadrzędny).
-- **Wygląd**: wygląd (automatyczny, jasny, ciemny) i kolory akcentu z ustawień macOS (menu Motyw), Liquid Glass na macOS 26+, paski w kolumnie Rozmiar, krótkie animacje (wyłączone przy „Ogranicz ruch”), wykres prędkości kopiowania i postęp na ikonie w Docku, zajętość dysków w pasku bocznym, własny kolor każdego serwera.
+- **Wygląd**: wygląd (automatyczny, jasny, ciemny) i kolory akcentu z ustawień macOS (menu Motyw), Liquid Glass na macOS 26+, paski w kolumnie Rozmiar, opcjonalne kolory typów plików i trzy gęstości listy, krótkie animacje (wyłączone przy „Ogranicz ruch”), wykres prędkości kopiowania i postęp na ikonie w Docku, zajętość dysków w pasku bocznym, własny kolor każdego serwera.
 - **Klawisze funkcyjne** jak w Total Commanderze: F2 nazwa, F3 podgląd, F4 edycja, F5 kopiuj, F6 przenieś, F7 nowy folder, F8 Kosz — z opcjonalnym paskiem klawiszy.
 - Automatyczne odświeżanie po zmianach w otwartym folderze.
 
@@ -92,7 +96,10 @@ Na **macOS 26 i nowszym** interfejs używa **Liquid Glass** (Motyw → Szkło (L
 - **Kosz** w pasku bocznym z **„Odłóż z powrotem”** dla elementów wyrzuconych z OpenCommandera.
 - **Archiwa**: dwuklik w ZIP / TAR / 7z / RAR… otwiera zawartość jak folder; rozpakowanie i pakowanie do ZIP systemowymi `bsdtar` / `ditto` / `zip` (bez nadpisywania; wpisy nie wyjdą poza cel).
 
+- **Cofnij** (⌘Z): zmiana nazwy lub przeniesienie na tym Macu (ostatnie 20, bieżąca sesja), o ile nic się tam od tego czasu nie zmieniło; nigdy nie nadpisuje.
+
 **Narzędzia**
+- **Uprawnienia** (chmod) plików lokalnych oraz na serwerach SFTP i FTP, także całych folderów; **sumy SHA-256** i sprawdzanie z plikiem `.sha256`.
 - **Zbiorcza zmiana nazw** (⇧⌘R) z podglądem „przed → po” i blokadą kolizji.
 - **Porównanie i synchronizacja folderów** (⇧⌘K) po nazwie, rozmiarze i dacie, z kopiowaniem różnic i synchronizacją (jednokierunkowo, w obie strony, lustro) z podglądem planu — zastępowane i usuwane w trybie lustra elementy trafiają do Kosza, niejednoznaczne konflikty są pomijane.
 - **Wyszukiwanie duplikatów** po zawartości (SHA-256) — uruchamiane wyłącznie na żądanie; usuwanie tylko do Kosza i zawsze z zachowaniem jednej kopii.
@@ -110,6 +117,7 @@ Sekcja **Połączenia** w pasku bocznym (⌥⌘K — menedżer połączeń). Ka�
 | Logowanie | hasło, klucz (Ed25519 / RSA / ECDSA, także z hasłem do klucza — zob. ograniczenia) | hasło, anonimowo | hasło, anonimowo | hasło (Basic/Digest), anonimowo |
 | Lista, pobieranie, wysyłanie | ✅ | ✅ (MLSD; zapasowo LIST — heurystyka) | ✅ | ✅ |
 | Nowy folder, zmiana nazwy, usuwanie | ✅ | ✅ | ✅ | ✅ |
+| Uprawnienia (chmod) | ✅ | gdy serwer obsługuje `SITE CHMOD` | gdy serwer obsługuje `SITE CHMOD` | ❌ |
 | Wznawianie przerwanych transferów (na żądanie, z weryfikacją) | pobieranie i wysyłanie | pobieranie i wysyłanie | pobieranie i wysyłanie | tylko pobieranie (serwer musi obsługiwać Range) |
 | Równoległe transfery w folderze | osobne połączenia | osobne połączenia | osobne połączenia | wspólne połączenie |
 | Przenoszenie lokalne ↔ zdalne | ❌ (tylko kopia) | ❌ | ❌ | ❌ |
@@ -121,6 +129,12 @@ Co to oznacza w praktyce:
 - **Nic nie jest nadpisywane domyślnie.** Konflikt: pomiń / zachowaj obie / zastąp (zastąp na serwerze nadpisuje plik bez Kosza — dialog to mówi). Zastąpienie *folderu* na serwerze jest zablokowane.
 - Wysyłanie idzie przez nazwę tymczasową `.opencommander-tmp-…` i zmianę nazwy po sprawdzeniu rozmiaru; przerwany lub anulowany transfer nie zostawia pliku, który wyglądałby na kompletny. **Ponów** (przy nieudanej operacji) zaczyna dany element od początku — niczego nie ponawiamy automatycznie.
 - **Wznów przerwane** pojawia się tylko po zerwaniu połączenia lub przekroczeniu czasu przy pojedynczym pliku. Transfer jest kontynuowany, gdy źródło ma ten sam rozmiar i datę, a ostatnie do 64 KiB części zgadza się ze źródłem; inaczej część jest usuwana i plik idzie od początku. To nie jest pełna suma kontrolna.
+- **Dokańczanie pobierania folderu:** gdy pobieranie folderu się nie uda, to, co dotarło, zostaje w „nazwa (niepełne)”. Prawy klik → *Dokończ pobieranie z serwera* pobiera tylko brakujące pliki (porównywane są nazwa i rozmiar, nie treść). Pliku o innym rozmiarze nie rusza, tylko go zgłasza.
+- **Porównanie z serwerem** (⇧⌘K, gdy jeden panel pokazuje serwer) wysyła albo pobiera tylko nowe i zmienione pliki. Porównuje rozmiar i datę, nie treść, i nigdy niczego na serwerze nie usuwa.
+- **Kopie serwera** (*Połączenia → Kopie serwera…*): każda trafia do nowego folderu z datą, a pliki bez zmian są brane z poprzedniej, więc pobierane są tylko zmiany. Starych kopii aplikacja nie usuwa.
+- **Lista pomijanych i limit prędkości** (*Połączenia → Ustawienia transferów…*): wzorce, np. `node_modules` albo `*.log` (domyślnie wyłączone), i jeden limit wspólny dla wszystkich serwerów.
+- **Dwa tory:** długi transfer z serwera nie blokuje kopiowania na Macu, chyba że oba dotyczą tych samych plików.
+- Pobrane pliki zachowują datę modyfikacji z serwera, gdy serwer podaje wiarygodną.
 - **Równoległe transfery:** pliki z folderu idą po 1–4 naraz (*Połączenia → Równoległe transfery*, domyślnie 3).
 - **Otwieranie plików z serwera** (dwuklik, F4) pobiera kopię roboczą. Zmieniona kopia czeka na **Wyślij na serwer…**, które zawsze pyta i ostrzega, gdy plik na serwerze zmienił się od pobrania.
 - Źródło lokalne nie jest usuwane po wysłaniu. Dowiązania symboliczne na serwerze nie są rozwijane ani kopiowane.
@@ -135,11 +149,12 @@ Co to oznacza w praktyce:
 - **FTPS:** brak „akceptuj wszystko” — niezaufany lub niepasujący certyfikat kończy połączenie, a serwer bez TLS nigdy nie powoduje cichego przejścia na zwykłe FTP (hasło nie jest wtedy wysyłane). **WebDAV:** bez przekierowań na inny host, bez obniżania HTTPS→HTTP, poświadczenia tylko do hosta z adresu bazowego.
 
 ### Ograniczenia połączeń
-- Wznawiane są tylko pojedyncze pliki (nie foldery); WebDAV nie wznawia wysyłania. SFTP przesyła dane sekwencyjnie po 32 KiB, więc przy dużym opóźnieniu jest wolniejszy niż klient OpenSSH.
+- W środku pliku wznawiane są tylko transfery pojedynczych plików; WebDAV nie wznawia wysyłania. SFTP przesyła dane sekwencyjnie po 32 KiB, więc przy dużym opóźnieniu jest wolniejszy niż klient OpenSSH.
 - SFTP: klucze Ed25519 i RSA w formacie OpenSSH (także zaszyfrowane), ECDSA P-256/384/521 w formacie OpenSSH (tylko niezaszyfrowane), PEM / PKCS#8 i PKCS#8 szyfrowany 3DES; zaszyfrowany ECDSA w OpenSSH i PKCS#8 z AES są odrzucane z podpowiedzią. Biblioteka Citadel korzysta z forka `swift-nio-ssh` (zob. [ARCHITECTURE.md](pl/ARCHITECTURE.md)).
 - FTP: bez MLSD czasy z `LIST` są przybliżone (brak roku w starszych wpisach), a nietypowe formaty list są pomijane i liczone, nie zgadywane. Jedno połączenie, operacje szeregowo. Kodowanie nazw: UTF-8.
-- WebDAV: bez blokad (LOCK) i PROPPATCH; przy Digest treść PUT może zostać wysłana dwukrotnie (po wyzwaniu serwera).
-- Pliki zdalne nie mają Quick Look, „Pokaż w Finderze” ani ulubionych; zbiorcza zmiana nazw, porównanie i duplikaty działają tylko lokalnie.
+- Serwery FTP bez MLSD nie podają wiarygodnych dat: kopia serwera pobiera wtedy wszystko, a porównanie patrzy na rozmiar.
+- WebDAV: bez blokad (LOCK), PROPPATCH i uprawnień; zmieniony limit prędkości działa przy wysyłaniu od następnego pliku; przy Digest treść PUT może zostać wysłana dwukrotnie (po wyzwaniu serwera).
+- Pliki zdalne nie mają Quick Look, „Pokaż w Finderze” ani ulubionych; zbiorcza zmiana nazw i duplikaty działają tylko lokalnie. Dwóch serwerów nie można porównać ze sobą.
 - Zdalny listing odświeża się ręcznie (⌘R) i po własnych operacjach — nie ma obserwatora zmian na serwerze.
 - macOS może zapytać o dostęp do sieci lokalnej przy łączeniu z urządzeniami w LAN.
 - Jeśli serwer zerwie połączenie, następna akcja łączy ponownie (z pytaniem o hasło, gdy nie jest zapisane); przerwane operacje trzeba ponowić lub wznowić ręcznie.
@@ -198,6 +213,8 @@ Jeśli repozytorium leży w folderze synchronizowanym z iCloud (np. Documents), 
 | F5 / F6 | kopiuj / przenieś do drugiego panelu |
 | ⌘C / ⌘V (też ⌥C / ⌥V) | kopiuj / wklej pliki |
 | ⌥⌘C | kopiuj ścieżkę |
+| ⌘Z | cofnij zmianę nazwy lub przeniesienie |
+| ⇧⌘A / ⇧⌘I | zaznacz według wzorca / odwróć zaznaczenie |
 | ⌘⌫ | do Kosza (z potwierdzeniem); na serwerze usunięcie po osobnym potwierdzeniu |
 | ⌘E | wysuń wolumin aktywnego panelu |
 | ⌥⌘R | pokaż w Finderze |

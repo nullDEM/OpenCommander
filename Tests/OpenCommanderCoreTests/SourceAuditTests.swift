@@ -137,6 +137,18 @@ struct SourceAuditTests {
         }
     }
 
+    /// Lista woluminów i szukanie istniejącego folderu czekają na każdy podłączony dysk, także sieciowy: w interfejsie tylko w tle.
+    @Test func volumesAreNeverReadOnTheMainThread() throws {
+        var problems: [String] = []
+        for file in Self.swiftFiles(in: ["OpenCommander"]) {
+            for (index, raw) in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").enumerated() {
+                guard let line = Self.code(raw), line.contains("Locations.mountedVolumes(") || line.contains("Locations.nearestExistingDirectory(") else { continue }
+                if !line.contains("Task.detached") { problems.append("\(file.lastPathComponent):\(index + 1)") }
+            }
+        }
+        #expect(problems.isEmpty, "odczyt woluminów na wątku głównym: \(problems)")
+    }
+
     /// Kod interfejsu (wątek główny) nie pyta dysku przy budowaniu ścieżek: `standardizedFileURL` sprawdza istnienie
     /// skróconej ścieżki, `resolvingSymlinksInPath` czyta dowiązania, a `URL(fileURLWithPath:)` bez `isDirectory:`
     /// robi `stat`. Na zawieszonym woluminie sieciowym każde z nich zatrzymuje okno. Odczyty atrybutów — w tle.
@@ -149,6 +161,7 @@ struct SourceAuditTests {
             "ConflictSheet.swift": "`describe` wołane w `Task.detached`",
             "AppState.swift": "`fileExists` w `Task.detached` (dostępność ulubionych)",
             "UIFeatureSelfTest.swift": "samotest Debug: lista plików serwera testowego w `Task.detached`",
+            "UIFeatureSelfTest+New.swift": "samotest Debug: lista folderu kopii w `Task.detached`",
         ]
         var problems: [String] = []
         let files = Self.swiftFiles(in: ["OpenCommander"]) + ["Models/PanelState.swift", "Models/PanelTabs.swift"].map {

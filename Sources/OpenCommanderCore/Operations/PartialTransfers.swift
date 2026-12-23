@@ -9,7 +9,8 @@ import Foundation
 /// kontrolna — pełne porównanie wymagałoby ponownego przesłania całości.
 public final class PartialTransfers: @unchecked Sendable {
     public struct Entry: Codable, Equatable, Sendable, Identifiable {
-        public enum Direction: String, Codable, Sendable { case download, upload }
+        /// `folder`: niepełny, widoczny folder po nieudanym pobraniu — `part` to jego ścieżka na tym Macu.
+        public enum Direction: String, Codable, Sendable { case download, upload, folder }
         public var id = UUID()
         public let direction: Direction
         public let connectionID: UUID
@@ -85,11 +86,17 @@ public final class PartialTransfers: @unchecked Sendable {
         guard let destination else { return false }
         if let loc = RemoteLocation(url: source) {
             return find(.download, connectionID: loc.connectionID, remote: loc.path.string, local: destination.path) != nil
+                || find(.folder, connectionID: loc.connectionID, remote: loc.path.string, local: destination.path) != nil
         }
         if let dest = RemoteLocation(url: destination), source.isFileURL {
             return find(.upload, connectionID: dest.connectionID, remote: dest.path.string, local: source.path) != nil
         }
         return false
+    }
+
+    /// Niepełny folder o tej ścieżce (menu „Dokończ pobieranie z serwera”).
+    public func incompleteFolder(at url: URL) -> Entry? {
+        lock.withLock { items.last { $0.direction == .folder && $0.part == url.path } }
     }
 
     public func add(_ entry: Entry) {
@@ -110,10 +117,12 @@ public final class PartialTransfers: @unchecked Sendable {
     }
 
     /// Usuwa z rejestru wpisy starsze niż `maxAge` i zwraca je (wołający sprząta własne pliki tymczasowe).
+    /// Niepełne foldery należą do użytkownika, więc nie wygasają.
     public func expire(now: Date = Date()) -> [Entry] {
+        let isOld: (Entry) -> Bool = { $0.direction != .folder && now.timeIntervalSince($0.createdAt) > Self.maxAge }
         let old: [Entry] = lock.withLock {
-            let o = items.filter { now.timeIntervalSince($0.createdAt) > Self.maxAge }
-            items.removeAll { now.timeIntervalSince($0.createdAt) > Self.maxAge }
+            let o = items.filter(isOld)
+            items.removeAll(where: isOld)
             return o
         }
         if !old.isEmpty { save() }

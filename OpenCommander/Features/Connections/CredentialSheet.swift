@@ -9,8 +9,8 @@ struct CredentialSheet: View {
 
     private var prompt: String {
         request.info.kind == .password
-            ? "Podaj hasło dla \(request.info.profile.username)@\(request.info.profile.displayAddress)."
-            : "Podaj hasło (passphrase) klucza prywatnego dla „\(request.info.profile.name)”."
+            ? tr("Podaj hasło dla \(request.info.profile.username)@\(request.info.profile.displayAddress).")
+            : tr("Podaj hasło (passphrase) klucza prywatnego dla „\(request.info.profile.name)”.")
     }
 
     var body: some View {

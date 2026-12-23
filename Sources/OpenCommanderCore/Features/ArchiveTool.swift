@@ -30,8 +30,8 @@ public enum ArchiveTool {
         case mixedFolders
         public var errorDescription: String? {
             switch self {
-            case .tool(let message): return message.isEmpty ? "Narzędzie archiwizujące zgłosiło błąd." : message
-            case .mixedFolders: return "Do jednego archiwum można spakować tylko elementy z jednego folderu."
+            case .tool(let message): return message.isEmpty ? tr("Narzędzie archiwizujące zgłosiło błąd.") : message
+            case .mixedFolders: return tr("Do jednego archiwum można spakować tylko elementy z jednego folderu.")
             }
         }
     }
@@ -41,7 +41,7 @@ public enum ArchiveTool {
     public static let listLimit = 50_000
 
     public static func list(_ archive: URL) async throws -> [Entry] {
-        let out = try await run("/usr/bin/tar", ["-tvf", archive.path])
+        let out = try await run("/usr/bin/tar", ["-tvf", archive.path], environment: listingEnvironment)
         var result: [Entry] = []
         for line in out.split(separator: "\n").prefix(listLimit) {
             if let e = parseListing(String(line)) { result.append(e) }
@@ -50,6 +50,14 @@ public enum ArchiveTool {
     }
 
     /// Wiersz `bsdtar -tv`: prawa, dowiązania, właściciel, grupa, rozmiar, miesiąc, dzień, godzina|rok, ścieżka.
+    /// Aplikacja uruchomiona z Findera nie ma ustawień językowych powłoki, a `tar` zapisuje wtedy polskie litery jako `\305\274`.
+    /// Układ dat zostaje angielski, bo na nim opiera się `parseListing`.
+    static var listingEnvironment: [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        env["LC_ALL"] = nil; env["LANG"] = "C"; env["LC_TIME"] = "C"; env["LC_CTYPE"] = "UTF-8"
+        return env
+    }
+
     static func parseListing(_ line: String) -> Entry? {
         var fields: [Substring] = []
         var rest = Substring(line)
@@ -77,7 +85,7 @@ public enum ArchiveTool {
             guard !ext.isEmpty, extensions.contains(ext) || ext == "tar" else { break }
             name = (name as NSString).deletingPathExtension
         }
-        return name.isEmpty ? "Archiwum" : name
+        return name.isEmpty ? tr("Archiwum") : name
     }
 
     /// Rozpakowuje do `destination`. Jeden element na najwyższym poziomie archiwum trafia wprost (pod wolną nazwą),
@@ -111,7 +119,7 @@ public enum ArchiveTool {
 
     /// Pakuje elementy jednego folderu do ZIP w `destination` („nazwa.zip” albo „Archiwum.zip”, pod wolną nazwą).
     public static func compress(_ items: [URL], into destination: URL, journal: TempJournal? = nil) async throws -> URL {
-        guard let first = items.first else { throw Failure.tool("Brak elementów do spakowania.") }
+        guard let first = items.first else { throw Failure.tool(tr("Brak elementów do spakowania.")) }
         let parent = first.deletingLastPathComponent().path
         guard items.allSatisfy({ $0.deletingLastPathComponent().path == parent }) else { throw Failure.mixedFolders }
         let fm = FileManager.default
@@ -120,12 +128,15 @@ public enum ArchiveTool {
         defer { journal?.unregister(tmpPath: tmp.path) }
         do {
             if items.count == 1 {
-                _ = try await run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", first.path, tmp.path])
+                // `--keepParent` tylko dla folderu: przy pojedynczym pliku dołożyłby do archiwum folder, w którym ten plik leży.
+                var isFolder: ObjCBool = false
+                fm.fileExists(atPath: first.path, isDirectory: &isFolder)
+                _ = try await run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc"] + (isFolder.boolValue ? ["--keepParent"] : []) + [first.path, tmp.path])
             } else {
                 _ = try await run("/usr/bin/zip", ["-r", "-y", "-q", tmp.path, "--"] + items.map(\.lastPathComponent),
                                   cwd: URL(fileURLWithPath: parent, isDirectory: true))
             }
-            let name = (items.count == 1 ? first.lastPathComponent : "Archiwum") + ".zip"
+            let name = (items.count == 1 ? first.lastPathComponent : tr("Archiwum")) + ".zip"
             return try moveToFreeName(tmp, in: destination, name: name)
         } catch {
             try? fm.removeItem(at: tmp)
@@ -164,11 +175,12 @@ public enum ArchiveTool {
     }
 
     /// Uruchamia narzędzie systemowe; anulowanie zadania kończy proces. Zwraca standardowe wyjście.
-    static func run(_ tool: String, _ args: [String], cwd: URL? = nil) async throws -> String {
+    static func run(_ tool: String, _ args: [String], cwd: URL? = nil, environment: [String: String]? = nil) async throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = args
         if let cwd { process.currentDirectoryURL = cwd }
+        if let environment { process.environment = environment }
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
         process.standardError = err

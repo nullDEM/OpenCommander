@@ -19,7 +19,7 @@ enum ECDSAKeyLoader {
         case p521(P521.Signing.PrivateKey)
     }
 
-    static let encryptedOpenSSHMessage = "zaszyfrowane hasłem klucze ECDSA w formacie OpenSSH nie są obsługiwane. Użyj klucza Ed25519 (może mieć hasło) albo RSA."
+    static let encryptedOpenSSHMessage = tr("zaszyfrowane hasłem klucze ECDSA w formacie OpenSSH nie są obsługiwane. Użyj klucza Ed25519 (może mieć hasło) albo RSA.")
 
     /// `nil` — to nie jest klucz ECDSA (wołający próbuje innych typów).
     static func load(_ text: String, passphrase: String?) throws -> Key? {
@@ -27,7 +27,7 @@ enum ECDSAKeyLoader {
         if text.contains("BEGIN ENCRYPTED PRIVATE KEY") { return try encryptedPKCS8(text, passphrase: passphrase) }
         if text.contains("BEGIN EC PRIVATE KEY") {
             if text.contains("Proc-Type: 4,ENCRYPTED") {
-                throw NetworkError.unsupported("zaszyfrowany hasłem klucz ECDSA w starym formacie PEM. Użyj klucza Ed25519 (może mieć hasło) albo RSA.")
+                throw NetworkError.unsupported(tr("zaszyfrowany hasłem klucz ECDSA w starym formacie PEM. Użyj klucza Ed25519 (może mieć hasło) albo RSA."))
             }
             return try pem(text)
         }
@@ -37,16 +37,18 @@ enum ECDSAKeyLoader {
 
     // MARK: PEM
 
-    private static func pem(_ text: String) throws -> Key {
+    /// `openssl ecparam -genkey` zapisuje przed kluczem blok `EC PARAMETERS`; CryptoKit czyta tylko pierwszy blok pliku.
+    private static func pem(_ file: String) throws -> Key {
+        let text = file.range(of: "-----BEGIN EC PRIVATE KEY-----").map { String(file[$0.lowerBound...]) } ?? file
         if let k = try? P256.Signing.PrivateKey(pemRepresentation: text) { return .p256(k) }
         if let k = try? P384.Signing.PrivateKey(pemRepresentation: text) { return .p384(k) }
         if let k = try? P521.Signing.PrivateKey(pemRepresentation: text) { return .p521(k) }
-        throw NetworkError.invalidProfile("nie można odczytać klucza ECDSA (PEM).")
+        throw NetworkError.invalidProfile(tr("nie można odczytać klucza ECDSA (PEM)."))
     }
 
     private static func encryptedPKCS8(_ text: String, passphrase: String?) throws -> Key? {
         guard let passphrase, !passphrase.isEmpty else {
-            throw NetworkError.invalidProfile("klucz prywatny jest zaszyfrowany — wpisz jego hasło (passphrase) w edycji połączenia.")
+            throw NetworkError.invalidProfile(tr("klucz prywatny jest zaszyfrowany — wpisz jego hasło (passphrase) w edycji połączenia."))
         }
         var format = SecExternalFormat.formatWrappedPKCS8
         var type = SecExternalItemType.itemTypePrivateKey
@@ -64,26 +66,26 @@ enum ECDSAKeyLoader {
         guard status == errSecSuccess, let items = out as? [Any], let first = items.first else {
             // -67673: system nie odszyfrował klucza podanym hasłem.
             if status == -67673 || status == errSecAuthFailed || status == errSecPassphraseRequired || status == errSecPkcs12VerifyFailure {
-                throw NetworkError.invalidProfile("nieprawidłowe hasło (passphrase) do klucza prywatnego.")
+                throw NetworkError.invalidProfile(tr("nieprawidłowe hasło (passphrase) do klucza prywatnego."))
             }
             if status == errSecUnknownFormat {
-                throw NetworkError.unsupported("ten sposób szyfrowania klucza (PKCS#8 z AES) — macOS go nie odczytuje. Użyj klucza Ed25519 (może mieć hasło) albo RSA.")
+                throw NetworkError.unsupported(tr("ten sposób szyfrowania klucza (PKCS#8 z AES) — macOS go nie odczytuje. Użyj klucza Ed25519 (może mieć hasło) albo RSA."))
             }
-            throw NetworkError.invalidProfile("nie można odczytać zaszyfrowanego klucza (kod \(status)).")
+            throw NetworkError.invalidProfile(tr("nie można odczytać zaszyfrowanego klucza (kod \(status))."))
         }
         let key = first as! SecKey   // SecItemImport z itemTypePrivateKey zwraca klucze
         guard let attrs = SecKeyCopyAttributes(key) as? [CFString: Any],
               (attrs[kSecAttrKeyType] as? String) == (kSecAttrKeyTypeECSECPrimeRandom as String) else { return nil }
         var err: Unmanaged<CFError>?
         guard let raw = SecKeyCopyExternalRepresentation(key, &err) as Data? else {
-            throw NetworkError.invalidProfile("nie można odczytać klucza ECDSA.")
+            throw NetworkError.invalidProfile(tr("nie można odczytać klucza ECDSA."))
         }
         // X9.63: 04 || X || Y || D
         switch raw.count {
         case 97: return .p256(try P256.Signing.PrivateKey(x963Representation: raw))
         case 145: return .p384(try P384.Signing.PrivateKey(x963Representation: raw))
         case 199: return .p521(try P521.Signing.PrivateKey(x963Representation: raw))
-        default: throw NetworkError.invalidProfile("nieobsługiwana krzywa klucza ECDSA.")
+        default: throw NetworkError.invalidProfile(tr("nieobsługiwana krzywa klucza ECDSA."))
         }
     }
 
@@ -92,13 +94,13 @@ enum ECDSAKeyLoader {
     private struct Reader {
         var b: [UInt8]; var i = 0
         mutating func u32() throws -> Int {
-            guard i + 4 <= b.count else { throw NetworkError.invalidProfile("uszkodzony plik klucza.") }
+            guard i + 4 <= b.count else { throw NetworkError.invalidProfile(tr("uszkodzony plik klucza.")) }
             defer { i += 4 }
             return Int(b[i]) << 24 | Int(b[i + 1]) << 16 | Int(b[i + 2]) << 8 | Int(b[i + 3])
         }
         mutating func bytes() throws -> [UInt8] {
             let n = try u32()
-            guard n >= 0, i + n <= b.count else { throw NetworkError.invalidProfile("uszkodzony plik klucza.") }
+            guard n >= 0, i + n <= b.count else { throw NetworkError.invalidProfile(tr("uszkodzony plik klucza.")) }
             defer { i += n }
             return Array(b[i..<(i + n)])
         }
@@ -122,15 +124,15 @@ enum ECDSAKeyLoader {
         guard pubType.hasPrefix("ecdsa-sha2-") else { return nil }
         guard cipher == "none" else { throw NetworkError.unsupported(encryptedOpenSSHMessage) }
         var priv = Reader(b: try r.bytes())
-        guard try priv.u32() == (try priv.u32()) else { throw NetworkError.invalidProfile("uszkodzony plik klucza (suma kontrolna).") }
+        guard try priv.u32() == (try priv.u32()) else { throw NetworkError.invalidProfile(tr("uszkodzony plik klucza (suma kontrolna).")) }
         let type = try priv.string()
-        guard type == pubType else { throw NetworkError.invalidProfile("uszkodzony plik klucza (typ).") }
+        guard type == pubType else { throw NetworkError.invalidProfile(tr("uszkodzony plik klucza (typ).")) }
         let curve = try priv.string()
         let q = try priv.bytes()
         var d = try priv.bytes()
         while d.first == 0 && d.count > 1 { d.removeFirst() }    // mpint: wiodące zero dla dodatniej liczby
         func padded(_ n: Int) throws -> Data {
-            guard d.count <= n else { throw NetworkError.invalidProfile("uszkodzony klucz ECDSA.") }
+            guard d.count <= n else { throw NetworkError.invalidProfile(tr("uszkodzony klucz ECDSA.")) }
             return Data(repeating: 0, count: n - d.count) + Data(d)
         }
         let key: Key
@@ -139,10 +141,10 @@ enum ECDSAKeyLoader {
         case "nistp256": let k = try P256.Signing.PrivateKey(rawRepresentation: try padded(32)); key = .p256(k); publicX963 = k.publicKey.x963Representation
         case "nistp384": let k = try P384.Signing.PrivateKey(rawRepresentation: try padded(48)); key = .p384(k); publicX963 = k.publicKey.x963Representation
         case "nistp521": let k = try P521.Signing.PrivateKey(rawRepresentation: try padded(66)); key = .p521(k); publicX963 = k.publicKey.x963Representation
-        default: throw NetworkError.unsupported("krzywa „\(curve)”")
+        default: throw NetworkError.unsupported(tr("krzywa „\(curve)”"))
         }
         // Klucz publiczny zapisany w pliku musi odpowiadać prywatnemu.
-        guard publicX963 == Data(q) else { throw NetworkError.invalidProfile("klucz publiczny w pliku nie pasuje do prywatnego.") }
+        guard publicX963 == Data(q) else { throw NetworkError.invalidProfile(tr("klucz publiczny w pliku nie pasuje do prywatnego.")) }
         return key
     }
 }

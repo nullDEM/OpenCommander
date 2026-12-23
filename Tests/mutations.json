@@ -168,7 +168,7 @@
     "id": "watch-before-read",
     "rule": "A folder is watched before it is read, so a change made while it is listed is not lost.",
     "file": "Sources/OpenCommanderCore/Models/PanelState.swift",
-    "find": "        if target.isFileURL { watchIfNeeded(target) }\n",
+    "find": "                if target.isFileURL { await self?.watchIfNeeded(target, generation: gen) }\n",
     "replace": "\n",
     "tests": "WatchBeforeReadTests",
     "covers": []
@@ -375,6 +375,179 @@
     "find": "case .ioOnClosedChannel, .alreadyClosed,",
     "replace": "case .alreadyClosed,",
     "tests": "ResumeAndKeysTests/testDroppedChannelIsConnectionLostNotFailedConnection",
+    "covers": []
+  },
+  {
+    "id": "undo-checks-identity",
+    "rule": "Undo refuses an item that was replaced by another file since.",
+    "file": "Sources/OpenCommanderCore/Features/UndoStep.swift",
+    "find": "now.device == m.device, now.inode == m.inode else",
+    "replace": "now.device == m.device || true else",
+    "tests": "DailyFeaturesTests/testUndoRefusesReplacedFileAndMissingFolder",
+    "covers": [
+      "UndoStep.run"
+    ]
+  },
+  {
+    "id": "finish-folder-keeps-different-file",
+    "rule": "Finishing a folder download never touches an existing file of a different size and reports it.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "if let size = e.size, Self.localSize(target) != size || Self.isRealDirectory(target) {",
+    "replace": "if false, let size = e.size, Self.localSize(target) != size || Self.isRealDirectory(target) {",
+    "tests": "TransferFeaturesTests/testFinishingNeverTouchesFileOfDifferentSize",
+    "covers": [
+      "RemoteTransferEngine.completeFolder",
+      "RemoteTransferEngine.collectDownloads"
+    ]
+  },
+  {
+    "id": "server-date-sane-only",
+    "rule": "A downloaded file gets the server's date only when the date makes sense.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "guard let date, date.timeIntervalSince1970 > 86_400, date < now.addingTimeInterval(86_400) else { return }",
+    "replace": "guard let date else { return }",
+    "tests": "TransferFeaturesTests/testUnreliableAndAbsurdDatesAreIgnored",
+    "covers": [
+      "RemoteTransferEngine.keepServerDate"
+    ]
+  },
+  {
+    "id": "leftovers-only-own-files",
+    "rule": "The leftover search lists only our own temporary files.",
+    "file": "Sources/OpenCommanderCore/Network/RemoteLeftovers.swift",
+    "find": "if e.kind == .file, e.name.hasPrefix(TempJournal.tempPrefix) {",
+    "replace": "if e.kind == .file {",
+    "tests": "TransferFeaturesTests/testLeftoverScanFindsOnlyOwnTempFiles",
+    "covers": []
+  },
+  {
+    "id": "permissions-skip-links",
+    "rule": "Changing permissions of a tree on a server skips links.",
+    "file": "Sources/OpenCommanderCore/FileSystem/FilePermissions.swift",
+    "find": "            case .symlink, .other: break\n",
+    "replace": "            case .symlink, .other: try await set(child, c.files, p, &out)\n",
+    "tests": "TransferFeaturesTests/testServerPermissionsForTreeSkipLinks",
+    "covers": []
+  },
+  {
+    "id": "backup-redownloads-changed",
+    "rule": "A server backup reuses a file from the previous backup only when size and date match.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "              stamp.sameVersion(as: FileStamp(size: size, modified: modified)) else { return nil }",
+    "replace": "              stamp.sameVersion(as: FileStamp(size: size, modified: modified)) || true else { return nil }",
+    "tests": "TransferFeaturesTests/testSecondBackupDownloadsOnlyChangesAndKeepsTheFirst",
+    "covers": []
+  },
+  {
+    "id": "lanes-wait-for-overlap",
+    "rule": "A server job waits for a local job that touches the same files (and the other way round).",
+    "file": "Sources/OpenCommanderCore/Operations/OperationCenter.swift",
+    "find": "&& Self.overlap($0.operation, job.operation) }",
+    "replace": "&& false }",
+    "tests": "OperationLanesTests/testUploadWaitsForLocalCopyOfTheSameFile",
+    "covers": []
+  },
+  {
+    "id": "move-keeps-changed-source",
+    "rule": "A move between volumes keeps a source that changed while it was copied.",
+    "file": "Sources/OpenCommanderCore/Operations/FileOperationEngine.swift",
+    "find": "guard let snapshot, snapshot.isUnchanged(at: source) else { throw SourceSnapshot.Changed() }\n                try snapshot.removeOriginal(at: source)",
+    "replace": "guard snapshot != nil else { throw SourceSnapshot.Changed() }\n                try fm.removeItem(at: source)",
+    "tests": "FullReviewTests/testCrossVolumeMoveKeepsSourceWhenFileAppearsMeanwhile",
+    "covers": []
+  },
+  {
+    "id": "remove-only-what-was-copied",
+    "rule": "Removing a moved source deletes only items seen before the copy and unchanged since.",
+    "file": "Sources/OpenCommanderCore/Operations/SourceSnapshot.swift",
+    "find": "guard now == expected ||",
+    "replace": "guard true || now == expected ||",
+    "tests": "FullReviewTests/testRemovingOriginalNeverDeletesWhatWasNotInTheSnapshot",
+    "covers": [
+      "SourceSnapshot.removeItems"
+    ]
+  },
+  {
+    "id": "failed-rollback-stays-visible",
+    "rule": "A moved item that cannot go back gets a free visible name and is reported.",
+    "file": "Sources/OpenCommanderCore/Operations/FileOperationEngine.swift",
+    "find": "for place in [original, uniqueURL(for: original, like: tmp), exists(other) ? uniqueURL(for: other, like: tmp) : other] {",
+    "replace": "for place in [original] {",
+    "tests": "FullReviewTests/testMovedItemThatCannotGoBackGetsVisibleNameAndIsReported",
+    "covers": [
+      "FileOperationEngine.putBack"
+    ]
+  },
+  {
+    "id": "replace-keeps-server-permissions",
+    "rule": "A replaced server file keeps its permissions.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "if let keepMode, FilePermissions(listing: written?.permissions) != keepMode {",
+    "replace": "if false, let keepMode {",
+    "tests": "FullReviewTests/(testReplacingServerFileKeepsItsPermissions|testLostPermissionsAreReported)",
+    "covers": []
+  },
+  {
+    "id": "edited-address-ends-session",
+    "rule": "Changing the server or account of a profile ends the open session.",
+    "file": "Sources/OpenCommanderCore/Network/ConnectionManager.swift",
+    "find": "if moved { dropSession(p.id) }",
+    "replace": "if false { dropSession(p.id) }",
+    "tests": "FullReviewConnectionTests/testEditingAddressEndsTheOldSessionAndForgetsItsPassword",
+    "covers": []
+  },
+  {
+    "id": "session-password-stays-with-server",
+    "rule": "A session password given to one server is never sent to another.",
+    "file": "Sources/OpenCommanderCore/Network/ConnectionManager.swift",
+    "find": "if moved { forgetSessionSecrets(p.id) }",
+    "replace": "if false { forgetSessionSecrets(p.id) }",
+    "tests": "FullReviewConnectionTests/testEditingAddressEndsTheOldSessionAndForgetsItsPassword",
+    "covers": []
+  },
+  {
+    "id": "forgotten-password-leaves-keychain",
+    "rule": "Turning off “remember” removes the saved password from the Keychain.",
+    "file": "Sources/OpenCommanderCore/Network/ConnectionManager.swift",
+    "find": "{ try secrets.deleteSecret(for: ref) }\n        guard let value",
+    "replace": "{ }\n        guard let value",
+    "tests": "FullReviewConnectionTests/testTurningOffRememberRemovesPasswordFromKeychain",
+    "covers": []
+  },
+  {
+    "id": "same-lane-keeps-order",
+    "rule": "A job waits for every earlier job that touches the same files, also in its own lane.",
+    "file": "Sources/OpenCommanderCore/Operations/OperationCenter.swift",
+    "find": "!$0.state.isFinished && Self.overlap(",
+    "replace": "!$0.state.isFinished && Self.lane($0.operation) != lane && Self.overlap(",
+    "tests": "FullReviewQueueTests/testChainAcrossLanesKeepsItsOrder",
+    "covers": []
+  },
+  {
+    "id": "zip-single-file-has-no-parent",
+    "rule": "A ZIP made from one file holds only that file, not the name of its folder.",
+    "file": "Sources/OpenCommanderCore/Features/ArchiveTool.swift",
+    "find": "(isFolder.boolValue ? [\"--keepParent\"] : [])",
+    "replace": "[\"--keepParent\"]",
+    "tests": "FullReviewTests/testArchiveListingShowsPolishNames",
+    "covers": []
+  },
+  {
+    "id": "partly-removed-source-is-reported",
+    "rule": "When removing a moved source stops half way, the report says so instead of claiming both versions remain.",
+    "file": "Sources/OpenCommanderCore/Operations/SourceSnapshot.swift",
+    "find": "if removed == 0 { throw error }",
+    "replace": "if removed >= 0 { throw error }",
+    "tests": "FullReviewTests/testPartlyRemovedSourceIsReportedAsSuch",
+    "covers": []
+  },
+  {
+    "id": "suggestion-highlight-in-range",
+    "rule": "The highlighted path suggestion never points outside a shorter list (it used to crash).",
+    "file": "Sources/OpenCommanderCore/Features/SuggestionList.swift",
+    "find": "items = new; highlighted = nil",
+    "replace": "items = new",
+    "tests": "FullReviewTests/testHighlightNeverPointsOutsideShorterList",
     "covers": []
   }
 ]

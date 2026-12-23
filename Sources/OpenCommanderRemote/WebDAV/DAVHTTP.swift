@@ -60,23 +60,23 @@ final class DAVHTTPClient: @unchecked Sendable {
         for _ in 0...Self.maxRedirects {
             let r = try await once(method, target, headers: headers, body: body, sink: sink, onSent: onSent, onReceived: onReceived)
             guard [301, 302, 303, 307, 308].contains(r.status), let loc = r.headers["location"] else { return r }
-            guard let next = URL(string: loc, relativeTo: target)?.absoluteURL else { throw NetworkError.invalidResponse("nieprawidłowy adres przekierowania") }
+            guard let next = URL(string: loc, relativeTo: target)?.absoluteURL else { throw NetworkError.invalidResponse(tr("nieprawidłowy adres przekierowania")) }
             try validateRedirect(from: target, to: next)
             target = next
         }
-        throw NetworkError.invalidResponse("zbyt wiele przekierowań")
+        throw NetworkError.invalidResponse(tr("zbyt wiele przekierowań"))
     }
 
     /// Przekierowanie musi zostać na tym samym serwerze i nie może obniżać zabezpieczeń.
     func validateRedirect(from: URL, to: URL) throws {
         let toScheme = to.scheme?.lowercased() ?? ""
         if scheme == "https" && toScheme != "https" {
-            throw NetworkError.insecureConnectionRefused("serwer przekierował z HTTPS na HTTP — połączenie przerwane.")
+            throw NetworkError.insecureConnectionRefused(tr("serwer przekierował z HTTPS na HTTP — połączenie przerwane."))
         }
-        guard toScheme == "http" || toScheme == "https" else { throw NetworkError.invalidResponse("nieobsługiwany adres przekierowania") }
+        guard toScheme == "http" || toScheme == "https" else { throw NetworkError.invalidResponse(tr("nieobsługiwany adres przekierowania")) }
         let toPort = to.port ?? (toScheme == "https" ? 443 : 80)
         guard to.host?.lowercased() == host, toPort == port || (toScheme != scheme && toPort == (toScheme == "https" ? 443 : 80)) else {
-            throw NetworkError.insecureConnectionRefused("serwer przekierował na inny adres — dane logowania nie są tam wysyłane.")
+            throw NetworkError.insecureConnectionRefused(tr("serwer przekierował na inny adres — dane logowania nie są tam wysyłane."))
         }
     }
 
@@ -94,7 +94,14 @@ final class DAVHTTPClient: @unchecked Sendable {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<DAVHTTPResult, Error>) in
                 let task: URLSessionTask
-                if let file = body.file { task = session.uploadTask(with: req, fromFile: file) }
+                if let file = body.file, TransferLimiter.shared.bytesPerSecond != nil,
+                   let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value {
+                    // Limit prędkości: treść podaje własny strumień (przy wysyłaniu z pliku tempo dyktuje system).
+                    var streamed = req
+                    streamed.setValue(String(size), forHTTPHeaderField: "Content-Length")
+                    delegate.streamedFile = file
+                    task = session.uploadTask(withStreamedRequest: streamed)
+                } else if let file = body.file { task = session.uploadTask(with: req, fromFile: file) }
                 else if let data = body.data { task = session.uploadTask(with: req, from: data) }
                 else { task = session.dataTask(with: req) }
                 delegate.start(task: task, continuation: cont)
@@ -120,6 +127,9 @@ final class DAVHTTPClient: @unchecked Sendable {
         private var authRejected = false
         private var sinkError: Error?
         private var cancelled = false
+        /// Ustawiane przed startem zadania i potem tylko czytane.
+        var streamedFile: URL?
+        private var isCancelled: Bool { lock.withLock { cancelled } }
 
         init(host: String, username: String?, password: String?, sink: (@Sendable (Data) throws -> Void)?,
              onSent: (@Sendable (Int64) -> Void)?, onReceived: (@Sendable (Int64) -> Void)?, onBasicChallenge: @escaping @Sendable () -> Void) {
@@ -159,6 +169,17 @@ final class DAVHTTPClient: @unchecked Sendable {
             completionHandler(nil)   // nie podążamy automatycznie — decyzję podejmuje `send`
         }
 
+        /// Wołane na początku i ponownie po wyzwaniu logowania — za każdym razem plik idzie od początku.
+        func urlSession(_ session: URLSession, task: URLSessionTask, needNewBodyStream completionHandler: @escaping (InputStream?) -> Void) {
+            guard let file = streamedFile else { completionHandler(nil); return }
+            var input: InputStream?, output: OutputStream?
+            Stream.getBoundStreams(withBufferSize: 64 * 1024, inputStream: &input, outputStream: &output)
+            guard let input, let output, let source = InputStream(url: file) else { completionHandler(nil); return }
+            let feeder = ThrottledFeeder(source: source, output: output) { [weak self] in self?.isCancelled ?? true }
+            Thread.detachNewThread { feeder.run() }
+            completionHandler(input)
+        }
+
         func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
             onSent?(totalBytesSent)
         }
@@ -179,10 +200,11 @@ final class DAVHTTPClient: @unchecked Sendable {
                     if buffer.count + data.count > DAVHTTPClient.maxBufferedBody { return true }
                     buffer.append(data); return false
                 }
-                if over { lock.withLock { sinkError = NetworkError.invalidResponse("odpowiedź serwera jest zbyt duża") }; dataTask.cancel(); return }
+                if over { lock.withLock { sinkError = NetworkError.invalidResponse(tr("odpowiedź serwera jest zbyt duża")) }; dataTask.cancel(); return }
             }
             let total = lock.withLock { received += Int64(data.count); return received }
             onReceived?(total)
+            if sink != nil { TransferLimiter.shared.block(data.count) { self.isCancelled } }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -194,10 +216,32 @@ final class DAVHTTPClient: @unchecked Sendable {
             if let error {
                 c.resume(throwing: wasCancelled ? NetworkError.cancelled : DAVHTTPClient.map(error)); return
             }
-            guard let resp else { c.resume(throwing: NetworkError.invalidResponse("brak odpowiedzi HTTP")); return }
+            guard let resp else { c.resume(throwing: NetworkError.invalidResponse(tr("brak odpowiedzi HTTP"))); return }
             var headers: [String: String] = [:]
             for (k, v) in resp.allHeaderFields { if let k = k as? String, let v = v as? String { headers[k.lowercased()] = v } }
             c.resume(returning: DAVHTTPResult(status: resp.statusCode, headers: headers, body: buf))
+        }
+    }
+
+    /// Przepisuje plik do strumienia żądania w tempie `TransferLimiter` (własny wątek; zapis czeka, aż sieć odbierze dane).
+    private final class ThrottledFeeder: @unchecked Sendable {
+        let source: InputStream, output: OutputStream, isCancelled: () -> Bool
+        init(source: InputStream, output: OutputStream, isCancelled: @escaping () -> Bool) { self.source = source; self.output = output; self.isCancelled = isCancelled }
+        func run() {
+            source.open(); output.open()
+            defer { source.close(); output.close() }
+            var buffer = [UInt8](repeating: 0, count: 32 * 1024)
+            while !isCancelled() {
+                let n = source.read(&buffer, maxLength: buffer.count)
+                guard n > 0 else { return }   // koniec albo błąd odczytu: serwer i silnik zauważą zły rozmiar
+                var sent = 0
+                while sent < n {
+                    let w = buffer[sent..<n].withUnsafeBufferPointer { output.write($0.baseAddress!, maxLength: n - sent) }
+                    guard w > 0 else { return }
+                    sent += w
+                }
+                TransferLimiter.shared.block(n, isCancelled: isCancelled)
+            }
         }
     }
 
@@ -214,15 +258,15 @@ final class DAVHTTPClient: @unchecked Sendable {
             return .dnsFailure(host: (ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.host ?? "?")
         case NSURLErrorNetworkConnectionLost: return .connectionLost
         case NSURLErrorNotConnectedToInternet, NSURLErrorCannotConnectToHost, NSURLErrorInternationalRoamingOff, NSURLErrorDataNotAllowed:
-            return .connectionFailed("nie można nawiązać połączenia z serwerem (sprawdź adres, port i sieć).")
+            return .connectionFailed(tr("nie można nawiązać połączenia z serwerem (sprawdź adres, port i sieć)."))
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateUntrusted,
              NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid, NSURLErrorClientCertificateRejected,
              NSURLErrorClientCertificateRequired:
-            return .tlsCertificateInvalid(ns.code == NSURLErrorServerCertificateHasBadDate ? "certyfikat wygasł lub jeszcze nie obowiązuje."
-                : ns.code == NSURLErrorServerCertificateUntrusted || ns.code == NSURLErrorServerCertificateHasUnknownRoot ? "certyfikat nie jest zaufany (nieznany wystawca lub samopodpisany)."
-                : "nie udało się ustanowić bezpiecznego połączenia (TLS).")
+            return .tlsCertificateInvalid(ns.code == NSURLErrorServerCertificateHasBadDate ? tr("certyfikat wygasł lub jeszcze nie obowiązuje.")
+                : ns.code == NSURLErrorServerCertificateUntrusted || ns.code == NSURLErrorServerCertificateHasUnknownRoot ? tr("certyfikat nie jest zaufany (nieznany wystawca lub samopodpisany).")
+                : tr("nie udało się ustanowić bezpiecznego połączenia (TLS)."))
         case NSURLErrorAppTransportSecurityRequiresSecureConnection:
-            return .insecureConnectionRefused("system zablokował nieszyfrowane połączenie HTTP.")
+            return .insecureConnectionRefused(tr("system zablokował nieszyfrowane połączenie HTTP."))
         case NSURLErrorUserAuthenticationRequired, NSURLErrorUserCancelledAuthentication: return .authenticationFailed
         default: return .connectionFailed(Redactor.redact(ns.localizedDescription, secrets: []))
         }

@@ -23,7 +23,7 @@ struct VolumeUsageBar: View {
                 }
             }
             .frame(height: 4)
-            Text((usage.level == .normal ? "" : "Mało miejsca: ") + "\(ProgressFormat.bytes(usage.free)) wolne")
+            Text((usage.level == .normal ? "" : tr("Mało miejsca: ")) + tr("\(ProgressFormat.bytes(usage.free)) wolne"))
                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
         .accessibilityElement(children: .ignore)

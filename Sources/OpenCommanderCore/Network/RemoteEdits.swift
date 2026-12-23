@@ -1,7 +1,7 @@
 import Foundation
 
 /// Rozmiar i data modyfikacji — wystarczą, by zauważyć zmianę bez czytania treści pliku.
-public struct FileStamp: Equatable, Sendable {
+public struct FileStamp: Equatable, Codable, Sendable {
     public let size: Int64
     public let modified: Date?
     public init(size: Int64, modified: Date?) { self.size = size; self.modified = modified }
@@ -25,7 +25,7 @@ public struct FileStamp: Equatable, Sendable {
 
 /// Plik z serwera otwarty na tym Macu: pobrana kopia w osobnym folderze i stan obu stron z chwili pobrania
 /// (albo ostatniego wysłania). Nic nie jest wysyłane automatycznie — wysłanie z powrotem wymaga potwierdzenia.
-public struct RemoteOpenedFile: Identifiable, Equatable, Sendable {
+public struct RemoteOpenedFile: Identifiable, Equatable, Codable, Sendable {
     public let id: UUID
     /// Adres `ocremote://` pliku na serwerze.
     public let remote: URL
@@ -73,10 +73,30 @@ public struct RemoteOpenedFile: Identifiable, Equatable, Sendable {
         base.appendingPathComponent(id.uuidString, isDirectory: true)
     }
 
-    /// Folder kopii: Caches aplikacji (system może go oczyścić przy braku miejsca — to kopie robocze, oryginał jest na serwerze).
+    /// Folder kopii w Application Support, nie w Caches: kopia może zawierać niewysłane zmiany, a Caches system czyści sam.
     public static var defaultBase: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(Bundle.main.bundleIdentifier ?? "org.opencommander.OpenCommander", isDirectory: true)
             .appendingPathComponent("Otwarte z serwerów", isDirectory: true)
+    }
+}
+
+/// Lista otwartych kopii w pliku JSON (bez sekretów), żeby niewysłane zmiany przetrwały ponowne uruchomienie aplikacji.
+public struct RemoteOpenedFileStore: Sendable {
+    private let url: URL
+    public init(url: URL) { self.url = url }
+    public static var `default`: RemoteOpenedFileStore {
+        RemoteOpenedFileStore(url: RemoteOpenedFile.defaultBase.deletingLastPathComponent().appendingPathComponent("opened-remote-files.json", isDirectory: false))
+    }
+
+    /// Tylko kopie, które nadal istnieją i mają poprawny adres serwera.
+    public func load() -> [RemoteOpenedFile] {
+        guard let data = try? Data(contentsOf: url), let list = try? JSONDecoder().decode([RemoteOpenedFile].self, from: data) else { return [] }
+        return list.filter { RemoteLocation(url: $0.remote) != nil && $0.local.isFileURL && FileManager.default.fileExists(atPath: $0.local.path) }
+    }
+
+    public func save(_ files: [RemoteOpenedFile]) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(files).write(to: url, options: .atomic)
     }
 }

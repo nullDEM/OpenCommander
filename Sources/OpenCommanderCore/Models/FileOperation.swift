@@ -20,6 +20,14 @@ public struct FileOperation: Identifiable, Sendable {
     public let resume: Bool
     /// Własny opis zadania (np. „Pobieranie do otwarcia”); `nil` — opis z rodzaju operacji.
     public var label: String?
+    /// Nazwy pomijane w transferach z serwerem (zawartość folderów i zaznaczenia wielu elementów).
+    public var exclusions: NamePatterns = .none
+    /// Pobieranie jednego elementu pod inną nazwą (kopia serwera: „strona 2026-12-23 17.30.05”).
+    public var saveAs: String?
+    /// Poprzednia kopia serwera: pliki o tym samym rozmiarze i dacie są klonowane z niej zamiast pobierania.
+    public var baseline: URL?
+    /// Zapisana kopia serwera, do której należy to zadanie.
+    public var backupID: UUID?
 
     public init(kind: OperationKind, sources: [URL], destination: URL? = nil, conflictPolicy: ConflictResolution? = nil, resume: Bool = false) {
         self.id = UUID()
@@ -30,6 +38,13 @@ public struct FileOperation: Identifiable, Sendable {
         self.resume = resume
     }
 
+    /// Ta sama operacja (z wszystkimi opcjami) dla wybranych źródeł.
+    public func retrying(_ sources: [URL], resume: Bool) -> FileOperation {
+        var op = FileOperation(kind: kind, sources: sources, destination: destination, conflictPolicy: conflictPolicy, resume: resume)
+        op.label = label; op.exclusions = exclusions; op.saveAs = saveAs; op.baseline = baseline; op.backupID = backupID
+        return op
+    }
+
     /// Czy operacja dotyczy zasobów zdalnych (źródło lub cel ma adres `ocremote://`).
     public var involvesRemote: Bool { sources.contains(where: \.isRemoteLocation) || (destination?.isRemoteLocation ?? false) }
 
@@ -38,10 +53,10 @@ public struct FileOperation: Identifiable, Sendable {
         let n = Polish.items(sources.count)
         let dest = destination?.lastPathComponent ?? ""
         switch kind {
-        case .copy: return "Kopiowanie: \(n) → „\(dest)”"
-        case .move: return "Przenoszenie: \(n) → „\(dest)”"
-        case .trash: return "Przenoszenie do Kosza: \(n)"
-        case .delete: return "Usuwanie na serwerze: \(n)"
+        case .copy: return tr("Kopiowanie: \(n) → „\(dest)”")
+        case .move: return tr("Przenoszenie: \(n) → „\(dest)”")
+        case .trash: return tr("Przenoszenie do Kosza: \(n)")
+        case .delete: return tr("Usuwanie na serwerze: \(n)")
         }
     }
 }
@@ -89,7 +104,14 @@ public struct ItemResult: Equatable, Sendable {
 
 public struct OperationReport: Equatable, Sendable {
     public let results: [ItemResult]
-    public init(results: [ItemResult]) { self.results = results }
+    /// Elementy wewnątrz folderów, które świadomie pominięto (lista pomijanych, dowiązania i pliki specjalne).
+    public let excludedInside: Int
+    public let linksInside: Int
+    /// Pliki zastąpione na serwerze, którym nie dało się przywrócić dawnych uprawnień.
+    public let permissionsLost: Int
+    public init(results: [ItemResult], excludedInside: Int = 0, linksInside: Int = 0, permissionsLost: Int = 0) {
+        self.results = results; self.excludedInside = excludedInside; self.linksInside = linksInside; self.permissionsLost = permissionsLost
+    }
 
     public var completedCount: Int { results.filter { if case .completed = $0.outcome { true } else { false } }.count }
     public var skippedCount: Int { results.filter { if case .skipped = $0.outcome { true } else { false } }.count }
@@ -99,10 +121,13 @@ public struct OperationReport: Equatable, Sendable {
     }
 
     public var summary: String {
-        var parts = ["wykonano: \(completedCount)"]
-        if skippedCount > 0 { parts.append("pominięto: \(skippedCount)") }
-        if !failures.isEmpty { parts.append("błędy: \(failures.count)") }
-        if cancelledCount > 0 { parts.append("anulowano: \(cancelledCount)") }
+        var parts = [tr("wykonano: \(completedCount)")]
+        if skippedCount > 0 { parts.append(tr("pominięto: \(skippedCount)")) }
+        if !failures.isEmpty { parts.append(tr("błędy: \(failures.count)")) }
+        if cancelledCount > 0 { parts.append(tr("anulowano: \(cancelledCount)")) }
+        if excludedInside > 0 { parts.append(tr("z listy pomijanych: \(excludedInside)")) }
+        if linksInside > 0 { parts.append(tr("pominięte dowiązania: \(linksInside)")) }
+        if permissionsLost > 0 { parts.append(tr("nie zachowano uprawnień: \(permissionsLost)")) }
         return parts.joined(separator: ", ")
     }
 }
@@ -171,6 +196,7 @@ public enum ProgressFormat {
 public enum Polish {
     /// „1 element”, „3 elementy”, „5 elementów”.
     public static func items(_ n: Int) -> String {
+        if AppLanguage.isEnglish { return n == 1 ? "1 item" : "\(n) items" }
         let mod10 = n % 10, mod100 = n % 100
         if n == 1 { return "1 element" }
         if (2...4).contains(mod10) && !(12...14).contains(mod100) { return "\(n) elementy" }

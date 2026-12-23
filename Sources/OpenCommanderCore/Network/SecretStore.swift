@@ -11,8 +11,8 @@ public protocol SecretStore: Sendable {
 public struct SecretStoreError: Error, LocalizedError, Equatable {
     public let status: Int32
     public var errorDescription: String? {
-        let msg = SecCopyErrorMessageString(status, nil) as String? ?? "kod \(status)"
-        return "Błąd Keychain: \(msg)"
+        let msg = SecCopyErrorMessageString(status, nil) as String? ?? tr("kod \(status)")
+        return tr("Błąd Keychain: \(msg)")
     }
 }
 

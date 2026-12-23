@@ -17,7 +17,7 @@ struct RemoteEditsBar: View {
                 Text("Zmieniono kopię „\(f.name)” z serwera").font(.callout)
                 Button("Wyślij na serwer…") { state.requestSendBack(f) }.controlSize(.small)
             } else {
-                Text("Otwarte z serwerów: \(files.count)" + (modified.isEmpty ? "" : " · zmienione: \(modified.count)"))
+                Text(tr("Otwarte z serwerów: \(files.count)") + (modified.isEmpty ? "" : tr(" · zmienione: \(modified.count)")))
                     .font(.callout)
                     .foregroundStyle(modified.isEmpty ? Color.secondary : Color.orange)
             }

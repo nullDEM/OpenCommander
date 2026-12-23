@@ -97,7 +97,7 @@ struct KnownHostsImportSheet: View {
             parsed = r
             chosen = Set(r.keys.filter { trusted.importStatus(of: $0) == .new }.map(key))
         case .failure:
-            error = "Nie można odczytać pliku „\(url.lastPathComponent)”."
+            error = tr("Nie można odczytać pliku „\(url.lastPathComponent)”.")
         }
     }
 
@@ -121,11 +121,11 @@ struct KnownHostsImportSheet: View {
             }.value
             switch result {
             case .success(let n):
-                done = n == 1 ? "Zaimportowano 1 klucz." : "Zaimportowano kluczy: \(n)."
+                done = n == 1 ? tr("Zaimportowano 1 klucz.") : tr("Zaimportowano kluczy: \(n).")
                 trusted = await Task.detached { store.load() }.value
                 chosen = []
             case .failure(let e):
-                error = "Nie udało się zapisać listy: \(e.localizedDescription)"
+                error = tr("Nie udało się zapisać listy: \(e.localizedDescription)")
             }
         }
     }

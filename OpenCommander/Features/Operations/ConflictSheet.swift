@@ -25,8 +25,8 @@ struct ConflictSheet: View {
             .font(.callout).foregroundStyle(.secondary)
             if c.source.isFileURL && c.existing.isFileURL {
                 HStack(alignment: .top, spacing: 16) {
-                    preview("Nowy", c.source, descriptions.source)
-                    preview("Istniejący", c.existing, descriptions.existing)
+                    preview(tr("Nowy"), c.source, descriptions.source)
+                    preview(tr("Istniejący"), c.existing, descriptions.existing)
                 }
                 if let diff {
                     let changes = diff.filter { $0.kind != .same }.count
@@ -38,7 +38,7 @@ struct ConflictSheet: View {
                     }
                 }
             }
-            Text(c.existing.remoteLocation.map { "Serwer: " + $0.parent.path.string } ?? c.existing.deletingLastPathComponent().path)
+            Text(c.existing.remoteLocation.map { tr("Serwer: ") + $0.parent.path.string } ?? c.existing.deletingLastPathComponent().path)
                 .font(.caption).foregroundStyle(.tertiary).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
             Toggle("Zastosuj do wszystkich kolejnych konfliktów w tej operacji", isOn: $applyToAll)
             if c.existing.isRemoteLocation {
@@ -100,8 +100,8 @@ struct ConflictSheet: View {
     }
 
     nonisolated private static func describe(_ url: URL) -> String {
-        guard url.isFileURL else { return "na serwerze" }
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return "niedostępny" }
+        guard url.isFileURL else { return tr("na serwerze") }
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return tr("niedostępny") }
         let isDir = (attrs[.type] as? FileAttributeType) == .typeDirectory
         let size = isDir ? "folder" : ProgressFormat.bytes((attrs[.size] as? NSNumber)?.int64Value ?? 0)
         let date = (attrs[.modificationDate] as? Date).map { ModifiedDateText.string(for: $0) } ?? "—"

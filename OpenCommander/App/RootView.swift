@@ -50,12 +50,12 @@ struct RootView: View {
         .sheet(item: $state.sheet) { sheet in
             switch sheet {
             case .newFolder:
-                NameSheet(title: "Nowy folder", message: "Folder zostanie utworzony w „\(state.activePanel.location.lastPathComponent)”.",
-                          initial: "Nowy folder", confirmTitle: "Utwórz") { await state.createFolder(named: $0) }
+                NameSheet(title: tr("Nowy folder"), message: tr("Folder zostanie utworzony w „\(state.activePanel.location.lastPathComponent)”."),
+                          initial: tr("Nowy folder"), confirmTitle: tr("Utwórz")) { await state.createFolder(named: $0) }
             case .saveWorkspace:
-                NameSheet(title: "Zapisz przestrzeń roboczą",
-                          message: "Zapamiętane zostaną karty i lokalizacje obu paneli. Nazwa nie może się powtarzać.",
-                          initial: "Przestrzeń \(state.workspaces.count + 1)", confirmTitle: "Zapisz") { state.saveWorkspace(named: $0) }
+                NameSheet(title: tr("Zapisz przestrzeń roboczą"),
+                          message: tr("Zapamiętane zostaną karty i lokalizacje obu paneli. Nazwa nie może się powtarzać."),
+                          initial: tr("Przestrzeń \(state.workspaces.count + 1)"), confirmTitle: tr("Zapisz")) { state.saveWorkspace(named: $0) }
             case .batchRename(let entries):
                 BatchRenameSheet(entries: entries, state: state)
             case .compareFolders:
@@ -78,9 +78,23 @@ struct RootView: View {
                 HistorySheet(state: state)
             case .importKnownHosts:
                 KnownHostsImportSheet(state: state)
+            case .importServers:
+                ServerImportSheet(state: state)
+            case .transferOptions:
+                TransferOptionsSheet(prefs: state.prefs)
+            case .serverBackups:
+                ServerBackupsSheet(state: state, prefs: state.prefs)
+            case .leftovers(let root):
+                LeftoversSheet(state: state, root: root)
+            case .permissions(let entries):
+                PermissionsSheet(state: state, entries: entries)
+            case .selectPattern:
+                SelectPatternSheet(panel: state.activePanel)
+            case .checksums(let files):
+                ChecksumSheet(files: files)
             case .rename(let entry):
-                NameSheet(title: "Zmień nazwę", message: "Nowa nazwa dla „\(entry.name)”.",
-                          initial: entry.name, confirmTitle: "Zmień") { await state.rename(entry, to: $0) }
+                NameSheet(title: tr("Zmień nazwę"), message: tr("Nowa nazwa dla „\(entry.name)”."),
+                          initial: entry.name, confirmTitle: tr("Zmień")) { await state.rename(entry, to: $0) }
             }
         }
         .connectionPrompts(state, topLevel: true)
@@ -108,8 +122,8 @@ struct RootView: View {
             Button("Anuluj", role: .cancel) { state.pendingSendBack = nil }
         } message: {
             if let r = state.pendingSendBack {
-                Text((r.serverChanged ? "Uwaga: plik na serwerze zmienił się (albo zniknął) od pobrania — wysłanie nadpisze tamte zmiany.\n\n" : "")
-                     + "Serwer: \(r.server)\nPlik: \(r.path)\n\nNowa wersja zastąpi plik na serwerze. Na serwerze nie ma Kosza — poprzedniej wersji nie da się potem przywrócić z aplikacji.")
+                Text((r.serverChanged ? tr("Uwaga: plik na serwerze zmienił się (albo zniknął) od pobrania — wysłanie nadpisze tamte zmiany.\n\n") : "")
+                     + tr("Serwer: \(r.server)\nPlik: \(r.path)\n\nNowa wersja zastąpi plik na serwerze. Na serwerze nie ma Kosza — poprzedniej wersji nie da się potem przywrócić z aplikacji."))
             }
         }
         .confirmationDialog(closeRemoteTitle, isPresented: $state.showsCloseRemoteDialog, titleVisibility: .visible) {
@@ -126,27 +140,28 @@ struct RootView: View {
         // Na końcu, żeby motyw objął także arkusze i okna dialogowe.
         .environment(\.theme, state.theme)
         .environment(\.glass, state.glassOn)
+        .environment(\.typeColors, state.prefs.typeColors)
         .tint(state.theme.tint)
     }
 
     private var sendBackTitle: String {
         guard let r = state.pendingSendBack else { return "" }
-        return "Wysłać „\(r.file.name)” z powrotem na serwer?"
+        return tr("Wysłać „\(r.file.name)” z powrotem na serwer?")
     }
 
     private var closeRemoteTitle: String {
         guard let f = state.pendingCloseRemote else { return "" }
-        return "Zakończyć pracę z „\(f.name)”?"
+        return tr("Zakończyć pracę z „\(f.name)”?")
     }
 
     private var remoteDeleteTitle: String {
         guard let r = state.pendingRemoteDelete else { return "" }
-        return r.entries.count == 1 ? "Trwale usunąć „\(r.entries[0].name)” z serwera?" : "Trwale usunąć \(Polish.items(r.entries.count)) z serwera?"
+        return r.entries.count == 1 ? tr("Trwale usunąć „\(r.entries[0].name)” z serwera?") : tr("Trwale usunąć \(Polish.items(r.entries.count)) z serwera?")
     }
 
     private var trashTitle: String {
         let list = state.pendingTrash
-        if list.count == 1 { return "Przenieść „\(list[0].name)” do Kosza?" }
-        return "Przenieść \(Polish.items(list.count)) do Kosza?"
+        if list.count == 1 { return tr("Przenieść „\(list[0].name)” do Kosza?") }
+        return tr("Przenieść \(Polish.items(list.count)) do Kosza?")
     }
 }

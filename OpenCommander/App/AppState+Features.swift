@@ -30,7 +30,7 @@ extension AppState {
     /// Zaznaczony folder albo bieżący folder aktywnego panelu (tylko lokalnie).
     func requestDiskUsage() {
         let p = activePanel
-        guard !p.isRemote else { alertMessage = "Mapa zajętości działa tylko dla folderów na tym Macu."; return }
+        guard !p.isRemote else { alertMessage = tr("Mapa zajętości działa tylko dla folderów na tym Macu."); return }
         let chosen = p.selectedEntries.count == 1 && p.selectedEntries[0].isDirectory && !p.selectedEntries[0].isSymbolicLink
             ? p.selectedEntries[0].url : p.location
         sheet = .diskUsage(chosen)
@@ -47,8 +47,7 @@ extension AppState {
     // MARK: - Synchronizacja
 
     func runSync(_ plan: SyncPlan, left: URL, right: URL) {
-        for op in FolderSync.operations(for: plan, left: left, right: right) { operations.enqueue(op) }
-        operationsExpanded = true
+        for op in FolderSync.operations(for: plan, left: left, right: right) { enqueue(op) }
     }
 
     // MARK: - Archiwa
@@ -61,24 +60,24 @@ extension AppState {
     }
 
     func extractArchive(_ archive: URL, into destination: URL) {
-        guard archiveActivity == nil else { alertMessage = "Trwa już praca na archiwum — poczekaj na jej koniec."; return }
-        archiveActivity = "Rozpakowywanie „\(archive.lastPathComponent)”…"
+        guard archiveActivity == nil else { alertMessage = tr("Trwa już praca na archiwum — poczekaj na jej koniec."); return }
+        archiveActivity = tr("Rozpakowywanie „\(archive.lastPathComponent)”…")
         let journal = self.journal
         Task {
             defer { archiveActivity = nil }
             do {
                 let result = try await ArchiveTool.extract(archive, into: destination, journal: journal)
-                recordHistory("Rozpakowanie „\(archive.lastPathComponent)”", names: [archive.lastPathComponent],
+                recordHistory(tr("Rozpakowanie „\(archive.lastPathComponent)”"), names: [archive.lastPathComponent],
                               source: archive.deletingLastPathComponent(), destination: destination,
                               result: "→ „\(result.lastPathComponent)”", ok: true)
                 refreshAll()
                 for p in [left, right] where p.location.path == PathSpelling.standardizedPath(destination.path) { p.reload(selecting: [result]) }
             } catch is CancellationError {
             } catch {
-                recordHistory("Rozpakowanie „\(archive.lastPathComponent)”", names: [archive.lastPathComponent],
+                recordHistory(tr("Rozpakowanie „\(archive.lastPathComponent)”"), names: [archive.lastPathComponent],
                               source: archive.deletingLastPathComponent(), destination: destination,
-                              result: "nie powiodło się: \(error.localizedDescription)", ok: false)
-                alertMessage = "Nie udało się rozpakować „\(archive.lastPathComponent)”: \(error.localizedDescription)"
+                              result: tr("nie powiodło się: \(error.localizedDescription)"), ok: false)
+                alertMessage = tr("Nie udało się rozpakować „\(archive.lastPathComponent)”: \(error.localizedDescription)")
             }
         }
     }
@@ -87,7 +86,7 @@ extension AppState {
         let p = activePanel
         guard !p.isRemote, let archive = p.selectedEntries.first(where: { ArchiveTool.isArchive($0.url) })?.url else { return }
         if toOtherPanel {
-            guard isOtherPanelVisible, !otherPanel.isRemote else { alertMessage = "Drugi panel musi pokazywać folder na tym Macu."; return }
+            guard isOtherPanelVisible, !otherPanel.isRemote else { alertMessage = tr("Drugi panel musi pokazywać folder na tym Macu."); return }
             extractArchive(archive, into: otherPanel.location)
         } else {
             extractArchive(archive, into: p.location)
@@ -98,19 +97,19 @@ extension AppState {
         let p = activePanel
         let items = p.selectedEntries.map(\.url)
         guard !p.isRemote, !items.isEmpty else { return }
-        guard archiveActivity == nil else { alertMessage = "Trwa już praca na archiwum — poczekaj na jej koniec."; return }
-        archiveActivity = "Pakowanie \(Polish.items(items.count)) do ZIP…"
+        guard archiveActivity == nil else { alertMessage = tr("Trwa już praca na archiwum — poczekaj na jej koniec."); return }
+        archiveActivity = tr("Pakowanie \(Polish.items(items.count)) do ZIP…")
         let journal = self.journal, folder = p.location
         Task {
             defer { archiveActivity = nil }
             do {
                 let zip = try await ArchiveTool.compress(items, into: folder, journal: journal)
-                recordHistory("Pakowanie do ZIP: \(Polish.items(items.count))", names: items.map(\.lastPathComponent),
+                recordHistory(tr("Pakowanie do ZIP: \(Polish.items(items.count))"), names: items.map(\.lastPathComponent),
                               source: folder, destination: folder, result: "→ „\(zip.lastPathComponent)”", ok: true)
                 p.reload(selecting: [zip])
             } catch is CancellationError {
             } catch {
-                alertMessage = "Nie udało się spakować: \(error.localizedDescription)"
+                alertMessage = tr("Nie udało się spakować: \(error.localizedDescription)")
             }
         }
     }
@@ -142,8 +141,8 @@ extension AppState {
                 }
                 return errors
             }.value
-            recordHistory("Odłożenie z Kosza: \(Polish.items(urls.count))", names: urls.map(\.lastPathComponent), source: trashFolder,
-                          destination: nil, result: failures.isEmpty ? "gotowe" : "błędy: \(failures.count)", ok: failures.isEmpty)
+            recordHistory(tr("Odłożenie z Kosza: \(Polish.items(urls.count))"), names: urls.map(\.lastPathComponent), source: trashFolder,
+                          destination: nil, result: failures.isEmpty ? tr("gotowe") : tr("błędy: \(failures.count)"), ok: failures.isEmpty)
             refreshAll()
             if !failures.isEmpty { alertMessage = failures.prefix(5).joined(separator: "\n") }
         }
@@ -164,7 +163,7 @@ extension AppState {
             let error = await Task.detached(priority: .userInitiated) { () -> String? in
                 do { try FileTags.toggle(tag, on: urls); return nil } catch { return error.localizedDescription }
             }.value
-            if let error { alertMessage = "Nie udało się zmienić tagu: \(error)" }
+            if let error { alertMessage = tr("Nie udało się zmienić tagu: \(error)") }
             panel.refreshTags()
         }
     }

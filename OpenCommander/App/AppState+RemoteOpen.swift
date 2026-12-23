@@ -25,6 +25,26 @@ extension AppState {
     static var suppressExternalOpen = false
     #endif
 
+    // MARK: - Pamięć między uruchomieniami
+
+    /// Kopie z poprzedniej sesji wracają na pasek; niewysłane zmiany są od razu widoczne.
+    func restoreOpenedRemoteFiles() {
+        Task {
+            let files = await Task.detached { RemoteOpenedFileStore.default.load() }.value
+            let known = Set(openedRemoteFiles.map(\.id))
+            let restored = files.filter { f in !known.contains(f.id) && f.remote.remoteLocation.map { connections.profile($0.connectionID) != nil } == true }
+            guard !restored.isEmpty else { return }
+            openedRemoteFiles = restored + openedRemoteFiles
+            startRemoteWatch()
+        }
+    }
+
+    func saveOpenedRemoteFiles() {
+        let files = openedRemoteFiles, previous = openedFilesSave
+        // Zapisy jeden po drugim: starsza lista nie może nadpisać nowszej.
+        openedFilesSave = Task.detached(priority: .utility) { await previous?.value; try? RemoteOpenedFileStore.default.save(files) }
+    }
+
     // MARK: - Otwieranie
 
     /// Pobiera wybrane pliki z serwera do osobnych folderów roboczych i otwiera je (domyślnym programem albo edytorem tekstu).
@@ -38,24 +58,33 @@ extension AppState {
                 openLocalCopy(already.local, editor: editor)   // ta sama kopia — bez ponownego pobierania
                 continue
             }
+            // Ten plik już się pobiera (np. drugi dwuklik): druga kopia robocza tylko by myliła.
+            if pendingOpens.values.contains(where: { $0.entry.url == e.url }) { continue }
             let id = UUID()
             let folder = RemoteOpenedFile.folder(for: id, in: base)
+            var op = FileOperation(kind: .copy, sources: [e.url], destination: folder)
+            op.label = tr("Pobieranie do otwarcia: „\(e.name)”")
+            pendingOpens[op.id] = PendingRemoteOpen(id: id, entry: e, folder: folder, editor: editor)
+            let operation = op
             Task {
                 do {
                     try await Task.detached { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }.value
                 } catch {
-                    alertMessage = "Nie można przygotować folderu na kopię pliku: \(error.localizedDescription)"
+                    pendingOpens[operation.id] = nil
+                    alertMessage = tr("Nie można przygotować folderu na kopię pliku: \(error.localizedDescription)")
                     return
                 }
-                var op = FileOperation(kind: .copy, sources: [e.url], destination: folder)
-                op.label = "Pobieranie do otwarcia: „\(e.name)”"
-                pendingOpens[op.id] = PendingRemoteOpen(id: id, entry: e, folder: folder, editor: editor)
-                operations.enqueue(op)
+                operations.enqueue(operation)
             }
         }
     }
 
     func remoteOpenFinished(_ job: OperationCenter.Job, _ open: PendingRemoteOpen) {
+        if job.state == .cancelled {
+            // Anulowane pobranie: folder kopii jest pusty (`rmdir` niepustego nie ruszy). Po błędzie zostaje, bo można je ponowić.
+            let path = open.folder.path
+            Task.detached(priority: .utility) { rmdir(path) }
+        }
         guard job.state == .completed,
               case .completed(let url?)? = job.report?.results.first?.outcome else { return }
         let remoteBaseline = open.entry.size.map { FileStamp(size: $0, modified: open.entry.modificationDate) }
@@ -97,7 +126,7 @@ extension AppState {
     }
 
     func serverName(for url: URL) -> String {
-        guard let loc = RemoteLocation(url: url), let p = connections.profile(loc.connectionID) else { return "serwer" }
+        guard let loc = RemoteLocation(url: url), let p = connections.profile(loc.connectionID) else { return tr("serwer") }
         return p.host.isEmpty ? p.name : "\(p.name) (\(p.host))"
     }
 
@@ -113,7 +142,7 @@ extension AppState {
                 changed = file.serverChanged(now: try await provider.stat(loc.path))
             } catch {
                 connections.noteFailure(loc.connectionID, error)
-                alertMessage = "Nie można sprawdzić pliku na serwerze: \(ConnectionManager.networkError(error, secrets: []).localizedDescription)"
+                alertMessage = tr("Nie można sprawdzić pliku na serwerze: \(ConnectionManager.networkError(error, secrets: []).localizedDescription)")
                 return
             }
             pendingSendBack = SendBackRequest(file: file, server: serverName(for: file.remote), path: loc.path.string, serverChanged: changed)
@@ -126,13 +155,13 @@ extension AppState {
         pendingSendBack = nil
         guard let folder = r.file.remoteFolder else { return }
         var op = FileOperation(kind: .copy, sources: [r.file.local], destination: folder, conflictPolicy: .replace)
-        op.label = "Wysyłanie zmian: „\(r.file.name)” → \(r.server)"
+        op.label = tr("Wysyłanie zmian: „\(r.file.name)” → \(r.server)")
         let operation = op
         let local = r.file.local
         Task {
             // Stan kopii sprzed wysłania: zapisy zrobione w trakcie mają zostać oznaczone jako niewysłane.
             guard let stamp = await Task.detached(operation: { FileStamp.of(local: local) }).value else {
-                alertMessage = "Nie można odczytać kopii „\(r.file.name)” — niczego nie wysłano."
+                alertMessage = tr("Nie można odczytać kopii „\(r.file.name)” — niczego nie wysłano.")
                 return
             }
             pendingSendBacks[operation.id] = (r.file.id, stamp)
@@ -162,7 +191,7 @@ extension AppState {
         let folder = file.local.deletingLastPathComponent()
         Task {
             do { try await SystemTrasher().trash(folder) }
-            catch { alertMessage = "Nie udało się przenieść kopii do Kosza (została w \(folder.path)): \(error.localizedDescription)" }
+            catch { alertMessage = tr("Nie udało się przenieść kopii do Kosza (została w \(folder.path)): \(error.localizedDescription)") }
         }
     }
 

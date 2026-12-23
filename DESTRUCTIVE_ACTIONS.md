@@ -29,6 +29,8 @@ another `swift test`. Run it after changing any code below, and add a mutation w
 | Replace sends the old item to the Trash, never deletes it | `FileOperationEngine.transfer`, `RemoteTransferEngine.downloadItem` | `testConflictReplaceSendsOldToTrash`, `testReplaceAbortsWhenTrashFails`, `testDownloadConflictSkipKeepBothReplace` (`replace-goes-to-trash`, `download-replace-goes-to-trash`) |
 | No folder into itself or a descendant (also through links) | `FileOperationEngine.transfer` | `testCopyFolderIntoItselfAndDescendantRefused`, `testCopyIntoDescendantViaSymlinkRefused` (`copy-folder-into-itself`) |
 | A failed copy never removes the source of a move | `FileOperationEngine.transfer` | `testSourceSurvivesFailedCopyAndMove`, `testDestinationReadOnlyDoesNotLoseSource` (`failed-move-keeps-source`) |
+| A move between volumes removes only what was in the source before the copy and has not changed since; a file added or changed meanwhile keeps the original in place and is reported | `FileOperationEngine.transfer`, `SourceSnapshot.removeOriginal` | `FullReviewTests/testCrossVolumeMoveKeepsSourceWhenFileAppearsMeanwhile`, `testRemovingOriginalNeverDeletesWhatWasNotInTheSnapshot` (`move-keeps-changed-source`, `remove-only-what-was-copied`) |
+| A moved item that cannot go back to its place after a failure gets a free, visible name and the message says where it is; if even that fails, the journal entry stays for the next start | `FileOperationEngine.putBack`, used by `FileOperationEngine.transfer`, `FileService.rename` | `FullReviewTests/testMovedItemThatCannotGoBackGetsVisibleNameAndIsReported` (`failed-rollback-stays-visible`) |
 | Renames and final moves never overwrite, even something that appeared after the check (`renamex_np(RENAME_EXCL)`) | `SafeRename.move`, used by `FileService.rename`, `FileOperationEngine.transfer`, `RemoteTransferEngine.downloadItem`, `TempJournal.sweep` | `SafeRenameTests` (`rename-never-overwrites`) |
 | Names are validated before anything changes | `FileService.rename`, `FileService.createFolder` | `FileServiceTests/testInvalidNames` (`rename-validates-name`) |
 | A copy that skips any file (unreadable, I/O error) fails as a whole; a move between volumes then keeps its source (fixed bug: `copyfile` used to skip such a file and report success) | `FileCopier.copy` | `testCrossVolumeMoveOfFolderWithUnreadableFileKeepsEverything` (`incomplete-copy-is-an-error`) |
@@ -36,6 +38,7 @@ another `swift test`. Run it after changing any code below, and add a mutation w
 | Crash recovery touches only `.opencommander-tmp-*` files and restores a moved source instead of deleting it | `TempJournal.sweep` | `JournalAndBreadcrumbTests/testSweep*` (`journal-touches-only-own-files`) |
 | Remote delete: depth first, links deleted as links | `RemoteTransferEngine.deleteItem`, `deleteTree` | `testRemoteDeleteRemovesTreeDepthFirstAndMissingIsSkipped`, `testDeleteNeverFollowsSymlinks` (`remote-delete-*`) |
 | Remote replace keeps the old file as a backup until the new one is in place | `RemoteTransferEngine.uploadFile` | `testReplaceWithFailingFinalRenameKeepsOldRemoteFile` and siblings (`remote-replace-keeps-old-until-swap`) |
+| A replaced server file keeps its permissions (set on the temporary file before the swap); a refusal is counted in the report | `RemoteTransferEngine.uploadFile` | `FullReviewTests/testReplacingServerFileKeepsItsPermissions`, `testLostPermissionsAreReported` (`replace-keeps-server-permissions`) |
 | Server names cannot leave the download folder | `RemoteTransferEngine.collectDownloads` (`LocalMapping`) | `testMaliciousNamesFromServerAreBlockedDuringDownload`, `LocalMappingTests` (`download-blocks-traversal-names`) |
 | A failed folder download (one bad file, a lost connection) keeps the files already fetched under a separate name, “name (niepełne)”, never the real one; cancelling and a full disk still clean up | `RemoteTransferEngine.downloadItem`, `RemoteTransferEngine.keepDownloadedPart` | `AuditFixesTests` (`failed-folder-download-keeps-files`) |
 | A second running copy of the app never sweeps the temporary files of the first (`flock`) | `TempJournal.exclusive`, `TempJournal.sweep` | `AuditFixesTests/testSecondInstanceDoesNotRemoveFilesOfRunningOne` (`journal-spares-running-instance`) |
@@ -46,6 +49,12 @@ another `swift test`. Run it after changing any code below, and add a mutation w
 | Archive entries with `..` or absolute paths cannot write outside the target | `ArchiveTool.extract` (`bsdtar` without `-P`, into an own temporary folder) | `testTraversalEntriesNeverLeaveTheTarget` (`archive-blocks-traversal`) |
 | Put Back never overwrites what took the original name | `PutBack.run` | `TrashAndPutBackTests/testPutBackRestoresAndNeverOverwrites` (`put-back-never-overwrites`) |
 | Folder sync: one-way never replaces a newer target file; a truncated comparison is refused; replaced and mirrored-away items go to the Trash (the operation's `conflictPolicy` is `.replace`, which is the Trash rule above) | `FolderSync.plan`, `FolderSync.operations` | `FolderSyncPlanTests`, `PauseAndPolicyTests/testReplacePolicySendsOldVersionToTrashWithoutAsking` (`sync-keeps-newer-target`, `sync-refuses-truncated`) |
+| Undo goes back only when nobody touched the item: the same file (device and inode), an existing folder and a free place; it overwrites nothing | `UndoStep.run`, `SafeRename.move` | `DailyFeaturesTests/testUndo*` (`undo-checks-identity`) |
+| Finishing a folder download adds only missing files; a file of a different size is reported, not touched | `RemoteTransferEngine.completeFolder`, `RemoteTransferEngine.collectDownloads` | `TransferFeaturesTests/testFinishing*` (`finish-folder-keeps-different-file`) |
+| The leftover search lists only `.opencommander-tmp-*` files; a separate, confirmed operation deletes them | `RemoteLeftovers.scan`, `RemoteTransferEngine.deleteItem` | `TransferFeaturesTests/testLeftoverScanFindsOnlyOwnTempFiles` (`leftovers-only-own-files`) |
+| Changing permissions skips links (on the Mac `fchmodat` with `AT_SYMLINK_NOFOLLOW`) | `FilePermissions.setMode`, `SFTPProvider.setPermissions`, `FTPProvider` | `DailyFeaturesTests/testLocalPermissionsRecurseWithoutFollowingLinks`, `testServerPermissionsForTreeSkipLinks` (`permissions-skip-links`) |
+| A server backup takes from the previous one only files with the same size and date; old backups are never changed | `RemoteTransferEngine.unchangedCopy` | `testSecondBackupDownloadsOnlyChangesAndKeepsTheFirst` (`backup-redownloads-changed`) |
+| Jobs in the two lanes (Mac and server) that touch the same files wait for each other | `OperationCenter.startWaitingJobs` | `OperationLanesTests` (`lanes-wait-for-overlap`) |
 
 Mutations that guard non-destructive rules (listed in `Tests/mutations.json` with empty `covers`): watching a folder
 before reading it (`watch-before-read`), the bulk listing's hidden flag (`bulk-listing-hidden-flag`), dropping onto
@@ -61,24 +70,30 @@ Kept in sync by `SourceAuditTests` (file name without `.swift`, then the member 
 
 - Local files: `FileService.rename`, `FileService.createFolder`, `SafeRename.move`, `FileCopier.copy`,
   `FileOperationEngine.transfer`, `FileOperationEngine.trash`, `FileOperationEngine.recycleViaWorkspace`,
-  `FileOperationEngine.trashViaFinder`, `BatchRename.apply`, `VolumeEjector.eject`
+  `FileOperationEngine.trashViaFinder`, `FileOperationEngine.putBack`, `SourceSnapshot.removeItems`, `BatchRename.apply`, `UndoStep.run`, `VolumeEjector.eject`
 - App actions: `AppState.createFolder`, `AppState.rename`, `RootView.body` (the rename sheet calls `AppState.rename`)
-- Debug self-test: `UIFeatureSelfTest.shot` (window screenshots into `OC_SHOT_DIR`), `UIFeatureSelfTest.remoteSection`, `UIFeatureSelfTest.visualSection`
-- Files from servers: `AppState+RemoteOpen.openRemote`, `AppState+RemoteOpen.expirePartialTransfers`
+- Debug self-test: `UIFeatureSelfTest.shot` (window screenshots into `OC_SHOT_DIR`), `UIFeatureSelfTest.remoteSection`, `UIFeatureSelfTest.visualSection`,
+  `UIFeatureSelfTest+New.runNew`, `UIFeatureSelfTest+New.newRemote`, `UIFeatureSelfTest+New.put`
+- Files from servers: `AppState+RemoteOpen.openRemote`, `AppState+RemoteOpen.remoteOpenFinished`, `AppState+RemoteOpen.expirePartialTransfers`
 - Servers (engine): `RemoteTransferEngine.uploadFile`, `RemoteTransferEngine.collectUploads`,
   `RemoteTransferEngine.downloadItem`, `RemoteTransferEngine.keepDownloadedPart`, `RemoteTransferEngine.downloadDirectory`, `RemoteTransferEngine.collectDownloads`,
+  `RemoteTransferEngine.completeFolder`, `RemoteTransferEngine.keepServerDate`,
   `RemoteTransferEngine.deleteItem`, `RemoteTransferEngine.deleteTree`
 - Servers (protocol adapters): `SFTPProvider.download`, `SFTPProvider.upload`, `SFTPProvider.makeDirectory`,
-  `SFTPProvider.rename`, `SFTPProvider.delete`, `FTPProvider.download`, `FTPProvider.upload`,
+  `SFTPProvider.rename`, `SFTPProvider.setPermissions`, `SFTPProvider.delete`, `FTPProvider.download`, `FTPProvider.upload`,
   `FTPProvider.makeDirectory`, `FTPProvider.rename`, `FTPProvider.delete`, `WebDAVProvider.download`,
   `WebDAVProvider.upload`, `WebDAVProvider.makeDirectory`, `WebDAVProvider.rename`, `WebDAVProvider.delete`
 - Own stores: `TempJournal.default`, `TempJournal.save`, `TempJournal.sweep`, `TrustedHosts.load`, `TrustedHosts.save`,
-  `TrashLedger.init`, `TrashLedger.save`, `OperationHistory.init`, `OperationHistory.save`, `PartialTransfers.save`
+  `TrashLedger.init`, `TrashLedger.save`, `OperationHistory.init`, `OperationHistory.save`, `PartialTransfers.save`,
+  `RemoteEdits.save`
 - Archives, Trash, tags: `ArchiveTool.extract`, `ArchiveTool.compress`, `ArchiveTool.moveToFreeName`, `ArchiveTool.run`,
   `PutBack.run`, `FileTags.set`
 
 ## Not mutated, and why
 
+- `SFTPProvider.setPermissions`: thin adapter (Citadel `setAttributes`) that keeps the special bits; covered by `testChmodKeepsSpecialBits`.
+- `RemoteEdits.save`: the app's own list of opened copies in Application Support (atomic write); it never touches user files.
+- `UIFeatureSelfTest+New.runNew`, `UIFeatureSelfTest+New.newRemote`, `UIFeatureSelfTest+New.put`: Debug builds only, in a `.test` copy with `OC_UI_SELFTEST=new`; files only in the self-test's data folder and the test server's folder.
 - `FileService.createFolder`: `createDirectory(withIntermediateDirectories: false)` cannot replace anything; the name
   check is the same `validate` that `rename-validates-name` mutates.
 - `BatchRename.apply`, `AppState.rename`, `AppState.createFolder`, `RootView.body`: hand local work to FileService
@@ -90,8 +105,9 @@ Kept in sync by `SourceAuditTests` (file name without `.swift`, then the member 
   collects the files that `uploadFile` (mutated) then sends.
 - `RemoteTransferEngine.downloadDirectory`: removes only a file that failed to download, inside its own temporary
   download folder; the names are mapped by `collectDownloads` (mutated).
-- `AppState+RemoteOpen.openRemote`: creates a new, empty folder named after a fresh UUID in the app's Caches folder (it
+- `AppState+RemoteOpen.openRemote`: creates a new, empty folder named after a fresh UUID in the app's Application Support folder (it
   cannot collide with anything); the download itself goes through the engine.
+- `AppState+RemoteOpen.remoteOpenFinished`: after a cancelled download only `rmdir` on the copy's own folder, which cannot remove a folder that holds anything; checked by the UI self-test (`OC_UI_SELFTEST=new`).
 - `AppState+RemoteOpen.expirePartialTransfers`: removes only unresumed partial downloads older than 7 days whose name
   starts with `.opencommander-tmp-`; the registry is covered by `PartialTransfersTests`.
 - `UIFeatureSelfTest.remoteSection`, `UIFeatureSelfTest.visualSection`: Debug builds only, runs only with `OC_UI_SELFTEST=features` and `OC_SFTP_ROOT`;

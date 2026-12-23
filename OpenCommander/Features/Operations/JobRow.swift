@@ -115,7 +115,7 @@ struct JobRow: View, Equatable {
         var parts: [String] = []
         if let total = job.progress.totalBytes, total > 0 {
             let done = ProgressFormat.bytes(job.progress.bytesDone)
-            parts.append("\(done) z \(ProgressFormat.bytes(total))")
+            parts.append(tr("\(done) z \(ProgressFormat.bytes(total))"))
             if job.state == .running, let speed = job.bytesPerSecond, speed > 1 {
                 parts.append("\(ProgressFormat.bytes(Int64(speed)))/s")
             }
@@ -124,9 +124,9 @@ struct JobRow: View, Equatable {
             parts.append(ProgressFormat.bytes(job.progress.bytesDone))
             if job.state == .running, let speed = job.bytesPerSecond, speed > 1 { parts.append("\(ProgressFormat.bytes(Int64(speed)))/s") }
         }
-        parts.append("czas: \(ProgressFormat.clock(job.elapsed(at: now)))")
+        parts.append(tr("czas: \(ProgressFormat.clock(job.elapsed(at: now)))"))
         if job.state == .running, let eta = job.estimatedRemaining {
-            parts.append("zostało ok. \(ProgressFormat.duration(eta))")
+            parts.append(tr("zostało ok. \(ProgressFormat.duration(eta))"))
         }
         return parts.joined(separator: " · ")
     }
@@ -134,13 +134,13 @@ struct JobRow: View, Equatable {
     private var statusText: String {
         if job.isPaused && !job.state.isFinished { return "wstrzymano" }
         switch job.state {
-        case .queued: return "w kolejce"
-        case .running: return "\(job.progress.completedItems) z \(Polish.items(job.progress.totalItems))"
-        case .awaitingDecision: return "czeka na decyzję"
-        case .completed: return "gotowe w \(ProgressFormat.clock(job.elapsed())) (\(job.report?.summary ?? ""))"
-        case .completedWithIssues: return "zakończono z błędami (\(job.report?.summary ?? ""))"
-        case .failed: return "nie powiodło się"
-        case .cancelled: return "anulowano (\(job.report?.summary ?? "nic nie wykonano"))"
+        case .queued: return tr("w kolejce")
+        case .running: return tr("\(job.progress.completedItems) z \(Polish.items(job.progress.totalItems))")
+        case .awaitingDecision: return tr("czeka na decyzję")
+        case .completed: return tr("gotowe w \(ProgressFormat.clock(job.elapsed())) (\(job.report?.summary ?? ""))")
+        case .completedWithIssues: return tr("zakończono z błędami (\(job.report?.summary ?? ""))")
+        case .failed: return tr("nie powiodło się")
+        case .cancelled: return tr("anulowano (\(job.report?.summary ?? tr("nic nie wykonano")))")
         }
     }
 

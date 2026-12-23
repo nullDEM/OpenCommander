@@ -18,7 +18,7 @@ public enum VolumeEjector {
     public static func eject(_ volume: VolumeInfo,
                              unmount: @escaping @Sendable (URL) throws -> Void = { try NSWorkspace.shared.unmountAndEjectDevice(at: $0) }) async throws {
         guard volume.canEject else {
-            throw OperationError.ejectFailed(name: volume.name, reason: "ten wolumin nie może zostać wysunięty z aplikacji.")
+            throw OperationError.ejectFailed(name: volume.name, reason: tr("ten wolumin nie może zostać wysunięty z aplikacji."))
         }
         let url = volume.url
         let task = Task.detached { try unmount(url) }

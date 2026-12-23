@@ -17,11 +17,11 @@ struct PanelEmptyOverlay: View {
     }
 
     private var message: String {
-        if panel.isFiltering && panel.contentSearch && panel.isSearching { "Szukam w Spotlight…" }
-        else if panel.isFiltering && panel.contentSearch { "Spotlight nie znalazł „\(panel.filterText)” (folder może nie być zindeksowany)" }
-        else if panel.isFiltering { "Brak wyników dla „\(panel.filterText)”" }
-        else if panel.criteria.isActive { "Brak elementów pasujących do filtrów" }
-        else if panel.showHidden { "Folder jest pusty" }
-        else { "Brak widocznych elementów" }
+        if panel.isFiltering && panel.contentSearch && panel.isSearching { tr("Szukam w Spotlight…") }
+        else if panel.isFiltering && panel.contentSearch { tr("Spotlight nie znalazł „\(panel.filterText)” (folder może nie być zindeksowany)") }
+        else if panel.isFiltering { tr("Brak wyników dla „\(panel.filterText)”") }
+        else if panel.criteria.isActive { tr("Brak elementów pasujących do filtrów") }
+        else if panel.showHidden { tr("Folder jest pusty") }
+        else { tr("Brak widocznych elementów") }
     }
 }

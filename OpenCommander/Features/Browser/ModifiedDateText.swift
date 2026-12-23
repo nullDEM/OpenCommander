@@ -1,3 +1,4 @@
+import OpenCommanderCore
 import Foundation
 
 /// Zwięzły zapis daty modyfikacji w tabeli plików i oknach dialogowych.
@@ -10,8 +11,8 @@ enum ModifiedDateText {
     static func string(for date: Date?) -> String {
         guard let date else { return "—" }
         let cal = Calendar.current
-        if cal.isDateInToday(date) { return "Dziś, \(date.formatted(timeStyle))" }
-        if cal.isDateInYesterday(date) { return "Wczoraj, \(date.formatted(timeStyle))" }
+        if cal.isDateInToday(date) { return tr("Dziś, \(date.formatted(timeStyle))") }
+        if cal.isDateInYesterday(date) { return tr("Wczoraj, \(date.formatted(timeStyle))") }
         if cal.isDate(date, equalTo: .now, toGranularity: .year) { return date.formatted(sameYearStyle) }
         return date.formatted(otherYearStyle)
     }

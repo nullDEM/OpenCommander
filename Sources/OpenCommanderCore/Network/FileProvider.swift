@@ -18,7 +18,8 @@ public struct ProviderCapabilities: Equatable, Sendable {
     public var resumeUpload = false
     /// Jedno połączenie obsługuje wiele równoczesnych transferów (HTTP). Inaczej równoległość wymaga osobnych połączeń.
     public var concurrentTransfers = false
-    public var setMetadata = false
+    /// Zmiana uprawnień (chmod): SFTP zawsze, FTP — dopóki serwer nie odrzuci `SITE CHMOD`, WebDAV nie.
+    public var setPermissions = false
     /// Listowanie zwraca ustrukturyzowane, pewne metadane (FTP: MLSD; LIST jest tylko heurystyką).
     public var reliableMetadata = true
 
@@ -69,6 +70,9 @@ public protocol FileProvider: Sendable {
     /// Usuwa pojedynczy plik albo PUSTY katalog. Rekurencja jest po stronie wołającego (listowanie + usuwanie).
     func delete(_ path: RemotePath, isDirectory: Bool) async throws
 
+    /// Ustawia dziewięć bitów rwx pliku lub folderu. Tylko gdy `capabilities.setPermissions`.
+    func setPermissions(_ path: RemotePath, mode: Int) async throws
+
     /// Dopisuje do ISTNIEJĄCEGO pliku lokalnego dane z serwera od bajtu `offset` (wznowienie pobrania).
     /// `progress` dostaje liczbę bajtów całego pliku (łącznie z już pobranymi). Tylko gdy `capabilities.resume`.
     func download(_ path: RemotePath, appendingTo localFile: URL, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws
@@ -80,13 +84,14 @@ public protocol FileProvider: Sendable {
 }
 
 public extension FileProvider {
+    func setPermissions(_ path: RemotePath, mode: Int) async throws { throw NetworkError.unsupported(tr("zmiana uprawnień")) }
     func download(_ path: RemotePath, appendingTo localFile: URL, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
-        throw NetworkError.unsupported("wznawianie pobierania")
+        throw NetworkError.unsupported(tr("wznawianie pobierania"))
     }
     func read(_ path: RemotePath, offset: Int64, length: Int) async throws -> Data {
-        throw NetworkError.unsupported("odczyt fragmentu pliku")
+        throw NetworkError.unsupported(tr("odczyt fragmentu pliku"))
     }
     func upload(from localFile: URL, appendingTo path: RemotePath, from offset: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
-        throw NetworkError.unsupported("wznawianie wysyłania")
+        throw NetworkError.unsupported(tr("wznawianie wysyłania"))
     }
 }

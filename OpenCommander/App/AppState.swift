@@ -13,6 +13,11 @@ final class AppState {
     let hostKeyPrompts = PromptQueue<HostKeyInfo, Bool>()
     let credentialPrompts = PromptQueue<CredentialPrompt, String?>()
     var pendingRemoteDelete: RemoteDeleteRequest?
+    let prefs = Preferences()
+    /// Zmiany nazw i przeniesienia, które można cofnąć (tylko w tej sesji).
+    var undoSteps: [UndoStep] = []
+    /// Pliki obiecane Finderowi: odpowiedź po zakończeniu pobierania.
+    @ObservationIgnored var promises: [UUID: (Error?) -> Void] = [:]
     @ObservationIgnored let journal = TempJournal.default
     /// Rozmiary folderów liczone na żywo w panelach lokalnych (menu Widok). Włączone na prośbę właściciela.
     var liveFolderSizes: Bool = UserDefaults.standard.object(forKey: AppState.liveSizesKey) as? Bool ?? true {
@@ -76,13 +81,14 @@ final class AppState {
     static let terminalKey = "OpenCommander.terminalApp"
     @ObservationIgnored var keyMonitor: Any?
     /// Pliki z serwerów otwarte na tym Macu (kopie robocze) i te, których kopia zmieniła się od pobrania/wysłania.
-    var openedRemoteFiles: [RemoteOpenedFile] = []
+    var openedRemoteFiles: [RemoteOpenedFile] = [] { didSet { if openedRemoteFiles != oldValue { saveOpenedRemoteFiles() } } }
     var modifiedRemoteFiles: Set<UUID> = []
     var pendingSendBack: SendBackRequest?
     var pendingCloseRemote: RemoteOpenedFile?
     @ObservationIgnored var pendingOpens: [UUID: PendingRemoteOpen] = [:]
     @ObservationIgnored var pendingSendBacks: [UUID: (fileID: UUID, stamp: FileStamp)] = [:]
     @ObservationIgnored var remoteWatchTask: Task<Void, Never>?
+    @ObservationIgnored var openedFilesSave: Task<Void, Never>?
     /// Ile plików z folderu przesyłać naraz (1 = po kolei). Każdy dodatkowy plik SFTP/FTP to osobne połączenie.
     var parallelTransfers: Int = AppState.storedParallelTransfers {
         didSet { UserDefaults.standard.set(parallelTransfers, forKey: "OpenCommander.parallelTransfers") }
@@ -100,7 +106,9 @@ final class AppState {
     var sheet: ActiveSheet?
     var pendingTrash: [FileEntry] = []
     var alertMessage: String?
-    private(set) var volumes: [VolumeInfo] = Locations.mountedVolumes() { didSet { refreshVolumeUsage() } }
+    private(set) var volumes: [VolumeInfo] = [] { didSet { refreshVolumeUsage() } }
+    @ObservationIgnored private var volumesRead: Task<Void, Never>?
+    @ObservationIgnored private var volumesReadAgain = false
     /// Woluminy, które właśnie są wysuwane (spinner w pasku bocznym).
     private(set) var ejecting: Set<String> = []
     private(set) var workspaces: [Workspace]
@@ -146,9 +154,10 @@ final class AppState {
         func factory(_ side: PanelSide) -> (PanelSettings) -> PanelState {
             { settings in
                 let p = PanelState(side: side,
-                                   location: Locations.nearestExistingDirectory(URL(fileURLWithPath: settings.path, isDirectory: true)),
+                                   location: URL(fileURLWithPath: settings.path, isDirectory: true),
                                    sortKey: settings.sortKey, sortAscending: settings.sortAscending,
                                    showHidden: box.value?.showHidden ?? initialHidden)
+                p.recoversMissingFolder = true   // istnienie folderu sprawdza ładowanie, poza wątkiem głównym
                 p.remoteLister = { loc in try await connections.listing(loc) }
                 p.onStateChange = { [weak p] in if let p, let state = box.value { state.panelChanged(p) } }
                 return p
@@ -163,15 +172,19 @@ final class AppState {
         connections.hostKeyPrompt = { info in await hostKeys.ask(info) }
         connections.credentialPrompt = { profile, kind in await credentials.ask(CredentialPrompt(profile: profile, kind: kind)) }
         operations.onJobFinished = { [weak self] job in self?.jobFinished(job) }
+        operations.onQuestion = { [weak self] job, conflict in if self?.prefs.notifications == true { Notifier.shared.question(job, conflict) } }
+        AppBridge.state = self
+        restoreOpenedRemoteFiles()
         reportLeftovers(journal.sweep())
         Self.expirePartialTransfers()
         refreshFavoriteAvailability()
-        refreshVolumeUsage()
+        refreshVolumes()
+        connections.onEndpointChanged = { [weak self] id in self?.leaveServer(id) }
 
         let nc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.volumes = Locations.mountedVolumes(); self?.refreshFavoriteAvailability() }
+                MainActor.assumeIsolated { self?.refreshVolumes(); self?.refreshFavoriteAvailability() }
             })
         }
     }
@@ -179,14 +192,26 @@ final class AppState {
     /// Informuje o sprzątaniu po poprzedniej sesji (zamknięcie lub awaria w trakcie operacji).
     private func reportLeftovers(_ r: TempJournal.SweepResult) {
         guard !r.isEmpty else { return }
-        var lines: [String] = ["Poprzednia sesja została przerwana w trakcie operacji na plikach."]
-        if r.removed > 0 { lines.append("Usunięto niedokończone kopie tymczasowe: \(r.removed). Oryginały nie były ruszane.") }
-        if r.restored > 0 { lines.append("Przywrócono elementy, które były w trakcie przenoszenia: \(r.restored).") }
+        var lines: [String] = [tr("Poprzednia sesja została przerwana w trakcie operacji na plikach.")]
+        if r.removed > 0 { lines.append(tr("Usunięto niedokończone kopie tymczasowe: \(r.removed). Oryginały nie były ruszane.")) }
+        if r.restored > 0 { lines.append(tr("Przywrócono elementy, które były w trakcie przenoszenia: \(r.restored).")) }
         if !r.leftBehind.isEmpty {
-            lines.append("Nie można było automatycznie przywrócić (pliki zostały na miejscu, nic nie skasowano):")
+            lines.append(tr("Nie można było automatycznie przywrócić (pliki zostały na miejscu, nic nie skasowano):"))
             lines += r.leftBehind
         }
         alertMessage = lines.joined(separator: "\n")
+    }
+
+    /// Lista woluminów w tle, najwyżej jeden odczyt naraz: nieodpowiadający dysk sieciowy nie może zatrzymać okna.
+    func refreshVolumes() {
+        guard volumesRead == nil else { volumesReadAgain = true; return }
+        volumesRead = Task {
+            repeat {
+                volumesReadAgain = false
+                volumes = await Task.detached(priority: .userInitiated) { Locations.mountedVolumes() }.value
+            } while volumesReadAgain
+            volumesRead = nil
+        }
     }
 
     /// Każdy wolumin osobno i najwyżej jeden odczyt naraz: nieodpowiadający dysk sieciowy nie blokuje pozostałych.
@@ -222,9 +247,23 @@ final class AppState {
     func disconnect(_ id: UUID) {
         Task {
             await connections.disconnect(id)
-            // Panele pokazujące rozłączony serwer wracają do katalogu domowego (lista z serwera przestała być aktualna).
-            for panel in allTabs where panel.location.remoteLocation?.connectionID == id { panel.navigate(to: Locations.home) }
+            leaveServer(id)
         }
+    }
+
+    /// Panele pokazujące ten serwer wracają do katalogu domowego (lista z serwera przestała być aktualna).
+    private func leaveServer(_ id: UUID) {
+        for panel in allTabs where panel.location.remoteLocation?.connectionID == id { panel.navigate(to: Locations.home) }
+    }
+
+    /// Zapis edytowanego połączenia. Zmiana serwera lub konta w trakcie transferu skierowałaby resztę zadania w inne miejsce.
+    func saveConnection(_ profile: ConnectionProfile, password: String, passphrase: String, remember: Bool) throws {
+        if let old = connections.profile(profile.id), !old.sameEndpoint(as: profile), operations.jobs.contains(where: { job in
+            !job.state.isFinished && (job.operation.sources + [job.operation.destination].compactMap { $0 }).contains { $0.remoteLocation?.connectionID == profile.id }
+        }) {
+            throw NetworkError.other(tr("Na tym połączeniu trwa transfer. Poczekaj na jego koniec albo go anuluj, a potem zmień adres lub logowanie."))
+        }
+        try connections.save(profile, password: password, passphrase: passphrase, rememberPassword: remember)
     }
 
     func removeConnection(_ id: UUID, deleteSecrets: Bool) {
@@ -301,13 +340,13 @@ final class AppState {
 
     // MARK: - Karty
 
-    func newTab() { if activeTabs.addTab() == nil { alertMessage = "Osiągnięto limit \(PanelTabs.maxTabs) kart w panelu." }; persist() }
+    func newTab() { if activeTabs.addTab() == nil { alertMessage = tr("Osiągnięto limit \(PanelTabs.maxTabs) kart w panelu.") }; persist() }
 
     func openInNewTab(_ url: URL) {
         guard url.isFileURL else { return }   // karty zdalne nie są obsługiwane — `url.path` zdalnego adresu byłby ścieżką lokalną
         let p = activePanel
         if activeTabs.addTab(from: PanelSettings(path: url.path, sortKey: p.sortKey, sortAscending: p.sortAscending)) == nil {
-            alertMessage = "Osiągnięto limit \(PanelTabs.maxTabs) kart w panelu."
+            alertMessage = tr("Osiągnięto limit \(PanelTabs.maxTabs) kart w panelu.")
         }
         persist()
     }
@@ -332,7 +371,7 @@ final class AppState {
 
     func tabTitle(_ p: PanelState) -> String {
         if let r = p.location.remoteLocation {
-            let server = connections.profile(r.connectionID)?.name ?? "serwer"
+            let server = connections.profile(r.connectionID)?.name ?? tr("serwer")
             return r.path.isRoot ? server : "\(server): \(r.path.lastComponent ?? "")"
         }
         return p.location.path == "/" ? Locations.rootVolumeName() : p.location.lastPathComponent
@@ -432,12 +471,16 @@ final class AppState {
         persist()
     }
 
-    func refreshAll() { left.reload(); right.reload(); volumes = Locations.mountedVolumes(); refreshFavoriteAvailability() } // karty w tle odświeżają się przy wyborze
+    func refreshAll() { left.reload(); right.reload(); refreshVolumes(); refreshFavoriteAvailability() } // karty w tle odświeżają się przy wyborze
 
     private func jobFinished(_ job: OperationCenter.Job) {
         OperationHistory.shared.record(OperationHistory.entry(for: job.operation, state: job.state, report: job.report))
         if let open = pendingOpens.removeValue(forKey: job.id) { remoteOpenFinished(job, open) }
         if let sent = pendingSendBacks.removeValue(forKey: job.id) { sendBackFinished(job, fileID: sent.fileID, stamp: sent.stamp) }
+        promiseFinished(job)
+        backupFinished(job)
+        recordUndo(for: job)
+        if prefs.notifications { Notifier.shared.finished(job) }
         refreshAll()
         // Błędy mają być widoczne bez szukania — rozwiń obszar operacji.
         if job.state == .failed || job.state == .completedWithIssues { operationsExpanded = true }
@@ -473,8 +516,8 @@ final class AppState {
         dialog.canChooseFiles = false
         dialog.allowsMultipleSelection = false
         dialog.directoryURL = p.location
-        dialog.prompt = "Wybierz"
-        dialog.message = "Wybierz folder do wyświetlenia w panelu"
+        dialog.prompt = tr("Wybierz")
+        dialog.message = tr("Wybierz folder do wyświetlenia w panelu")
         if dialog.runModal() == .OK, let url = dialog.url { p.navigate(to: url) }
     }
 
@@ -502,8 +545,7 @@ final class AppState {
         let urls = (NSPasteboard.general.readObjects(forClasses: [NSURL.self],
                                                      options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         guard !urls.isEmpty else { return }
-        operations.enqueue(FileOperation(kind: .copy, sources: urls, destination: activePanel.location))
-        operationsExpanded = true
+        enqueue(FileOperation(kind: .copy, sources: urls, destination: activePanel.location))
     }
 
     /// Gdy pole tekstowe (np. filtr) ma fokus, ⌘C/⌘V działają na tekst, nie na pliki.
@@ -538,7 +580,7 @@ final class AppState {
             return paths.contains { VolumeEjector.isInside($0, volume: volume.url.path) }
         }
         if busy {
-            alertMessage = "Na woluminie „\(volume.name)” trwa operacja z kolejki. Poczekaj na jej zakończenie albo ją anuluj, a potem wysuń wolumin."
+            alertMessage = tr("Na woluminie „\(volume.name)” trwa operacja z kolejki. Poczekaj na jej zakończenie albo ją anuluj, a potem wysuń wolumin.")
             return
         }
         ejecting.insert(volume.id)
@@ -553,7 +595,7 @@ final class AppState {
                 alertMessage = error.localizedDescription
             }
             ejecting.remove(volume.id)
-            volumes = Locations.mountedVolumes()
+            refreshVolumes()
         }
     }
 
@@ -568,8 +610,7 @@ final class AppState {
     func transferSelection(_ kind: OperationKind) {
         let sources = activePanel.selectedEntries.map(\.url)
         guard !sources.isEmpty, kind == .copy ? canCopy : canMove else { return }
-        operations.enqueue(FileOperation(kind: kind, sources: sources, destination: otherPanel.location))
-        operationsExpanded = true
+        enqueue(FileOperation(kind: kind, sources: sources, destination: otherPanel.location))
     }
 
     /// Upuszczenie elementów na panel (z drugiego panelu lub z Findera). Nic nie jest nadpisywane — konflikty obsługuje silnik.
@@ -579,11 +620,10 @@ final class AppState {
             let sources = urls.filter { $0 != panel.location && $0.deletingLastPathComponent() != panel.location }
             guard !sources.isEmpty else { return }
             if panel.isRemote && sources.contains(where: { !$0.isFileURL }) {
-                alertMessage = "Kopiowanie bezpośrednio między serwerami nie jest obsługiwane. Pobierz pliki na dysk, a potem wyślij."
+                alertMessage = tr("Kopiowanie bezpośrednio między serwerami nie jest obsługiwane. Pobierz pliki na dysk, a potem wyślij.")
                 return
             }
-            operations.enqueue(FileOperation(kind: .copy, sources: sources, destination: panel.location))
-            operationsExpanded = true
+            enqueue(FileOperation(kind: .copy, sources: sources, destination: panel.location))
             return
         }
         let sources = DropPlanner.effectiveSources(urls, destination: panel.location)
@@ -599,7 +639,7 @@ final class AppState {
         if let loc = activePanel.location.remoteLocation {
             // Na serwerze nie ma Kosza aplikacji — usunięcie może być nieodwracalne, więc pytamy osobno i jasno.
             pendingRemoteDelete = RemoteDeleteRequest(entries: entries,
-                                                      serverName: connections.profile(loc.connectionID)?.name ?? "serwer",
+                                                      serverName: connections.profile(loc.connectionID)?.name ?? tr("serwer"),
                                                       path: loc.path.string)
         } else {
             pendingTrash = entries
@@ -630,7 +670,9 @@ final class AppState {
         let entries = activePanel.selectedEntries
         if !entries.isEmpty { sheet = .batchRename(entries) }
     }
-    func requestCompare() { if !anyPanelRemote && !panelVisibility.isSinglePanel { sheet = .compareFolders } }
+    /// Dwa foldery na tym Macu albo folder na Macu i na serwerze (nie dwa serwery).
+    var canCompare: Bool { !(left.isRemote && right.isRemote) && !panelVisibility.isSinglePanel && left.location != right.location }
+    func requestCompare() { if canCompare { sheet = .compareFolders } }
     func requestDuplicates() { if !activePanel.isRemote { sheet = .duplicates(activePanel.location) } }
 
     func applyBatchRename(_ items: [BatchRenameItem]) async -> BatchRename.Outcome {
@@ -638,6 +680,7 @@ final class AppState {
         let journal = self.journal
         let outcome = await Task.detached { BatchRename.apply(items, journal: journal) }.value
         panel.reload(selecting: outcome.newURLs)
+        recordUndo(tr("zmiana nazw: \(Polish.items(outcome.renamed))"), outcome.moves)
         return outcome
     }
 
@@ -645,11 +688,10 @@ final class AppState {
     func copyDifferences(_ items: [ComparisonItem], from: URL, to: URL) {
         let grouped = Dictionary(grouping: items) { ($0.relativePath as NSString).deletingLastPathComponent }
         for (parent, group) in grouped.sorted(by: { $0.key < $1.key }) {
-            let sources = group.map { from.appendingPathComponent($0.relativePath) }
-            let dest = parent.isEmpty ? to : to.appendingPathComponent(parent)
-            operations.enqueue(FileOperation(kind: .copy, sources: sources, destination: dest))
+            let sources = group.map { FolderSync.child(from, $0.relativePath) }
+            let dest = parent.isEmpty ? to : FolderSync.child(to, parent, isDirectory: true)
+            enqueue(FileOperation(kind: .copy, sources: sources, destination: dest))
         }
-        operationsExpanded = true
     }
 
     func trashURLs(_ urls: [URL]) {
@@ -706,6 +748,7 @@ final class AppState {
         do {
             let journal = self.journal
             let url = try await Task.detached { try FileService.rename(entry.url, to: name, journal: journal) }.value
+            recordUndo(tr("zmiana nazwy „\(entry.name)”"), [(entry.url, url)])
             panel.reload(selecting: [url])
             return nil
         } catch {

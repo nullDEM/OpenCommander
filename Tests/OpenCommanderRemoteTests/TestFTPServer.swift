@@ -8,6 +8,7 @@ final class TestFTPServer: @unchecked Sendable {
     let root: URL
     let username = "ola", password = "tajne-haslo-ftp-123"
     var supportsMLSD = true
+    var supportsChmod = true
     var supportsAuthTLS = false          // gdy false: AUTH TLS → 502 (test „bez cichego obniżania”)
     var homeDir = "/"                     // wirtualny katalog domowy zwracany przez PWD
     var dropStorAfterBytes: Int?          // zrywa połączenia po tylu bajtach danych STOR
@@ -67,7 +68,7 @@ final class TestFTPServer: @unchecked Sendable {
     // MARK: Sesja
 
     fileprivate final class Session: @unchecked Sendable {
-        unowned let server: TestFTPServer
+        let server: TestFTPServer
         let control: NWConnection
         var buffer = Data()
         var loggedIn = false, userOK = false
@@ -190,6 +191,11 @@ final class TestFTPServer: @unchecked Sendable {
                 guard let from = rnfr, let r = resolve(arg) else { reply("503 RNFR first"); return }
                 rnfr = nil
                 do { try fm.moveItem(at: from, to: r.url); reply("250 Renamed") } catch { reply("550 Cannot rename") }
+            case "SITE":
+                let parts = arg.split(separator: " ", maxSplits: 2).map(String.init)
+                guard server.supportsChmod, parts.count == 3, parts[0].uppercased() == "CHMOD", let mode = Int(parts[1], radix: 8) else { reply("500 Unknown SITE command"); return }
+                guard let r = resolve(parts[2]), fm.fileExists(atPath: r.url.path) else { reply("550 No such file"); return }
+                do { try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: r.url.path); reply("200 CHMOD ok") } catch { reply("550 Cannot chmod") }
             case "SIZE":
                 guard let r = resolve(arg), let a = try? fm.attributesOfItem(atPath: r.url.path), let n = a[.size] as? NSNumber else { reply("550 No such file"); return }
                 reply("213 \(n)")

@@ -5,7 +5,7 @@ import OpenCommanderCore
 enum InspectorTab: String, CaseIterable, Identifiable {
     case info, preview
     var id: String { rawValue }
-    var title: String { self == .info ? "Informacje" : "Podgląd" }
+    var title: String { self == .info ? tr("Informacje") : tr("Podgląd") }
 }
 
 /// Widok ikon, panel podglądu, historia operacji, Terminal, formaty ścieżek i klawisze funkcyjne.
@@ -61,14 +61,14 @@ extension AppState {
     /// Terminal w folderze aktywnego panelu (albo w zaznaczonym folderze).
     func openTerminal() {
         let p = activePanel
-        guard !p.isRemote else { alertMessage = "Terminal można otworzyć tylko w folderze na tym Macu."; return }
+        guard !p.isRemote else { alertMessage = tr("Terminal można otworzyć tylko w folderze na tym Macu."); return }
         let sel = p.selectedEntries
         let folder = sel.count == 1 && sel[0].isNavigable ? sel[0].url : p.location
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: terminalApp)
                 ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
         NSWorkspace.shared.open([folder], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
             guard let error else { return }
-            Task { @MainActor in self?.alertMessage = "Nie udało się otworzyć terminala: \(error.localizedDescription)" }
+            Task { @MainActor in self?.alertMessage = tr("Nie udało się otworzyć terminala: \(error.localizedDescription)") }
         }
     }
 

@@ -35,13 +35,15 @@ Two panels, table, sorting, selection, navigation, breadcrumbs, hidden files, op
 - [ ] manual walk-through of the interface against a real server (list in [MANUAL_TESTS.md](MANUAL_TESTS.md))
 - [x] resuming interrupted single-file transfers on request (size, date and 64 KiB overlap verified), parallel transfers inside folders (1–4), opening remote files (working copy, send back only after confirmation)
 - [x] ECDSA keys and PEM / PKCS#8 in SFTP, `known_hosts` import
-- [ ] change watcher for remote folders; resuming whole folders; RSA host keys in SFTP (needs another SSH library)
+- [x] comparing with a server, server backups, finishing folder downloads, skip list, speed limit, permissions, leftovers, import from FileZilla / ssh_config, dragging to Finder, two operation lanes
+- [ ] change watcher for remote folders; RSA host keys in SFTP (needs another SSH library)
 
 ## Appearance
 - [x] appearance (automatic, light, dark) and the macOS accent colors in a Motyw menu, plus Liquid Glass on macOS 26+ (switchable), size bars, short animations (respect Reduce motion), speed chart, Dock progress, volume usage bars, server colors
-- [ ] file type colors, list density, custom accent color, gallery view, start screen
+- [x] file type colors, list density
+- [ ] custom accent color, gallery view, start screen
 
 ## Later
 - (operation history, folder sync, archives, command palette, disk usage map, pause, Put Back and tags are done)
 - consider App Sandbox + security-scoped bookmarks (Mac App Store distribution)
-- localization (en)
+- (English interface, undo, checksums, selecting by pattern, notifications, Services and Shortcuts are done)

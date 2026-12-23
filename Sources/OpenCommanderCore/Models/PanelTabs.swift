@@ -24,7 +24,7 @@ public enum Workspaces {
     /// Zapis pod istniejącą nazwą jest odrzucany — przestrzeń nigdy nie jest po cichu nadpisywana.
     public static func validate(name: String, in list: [Workspace]) throws {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { throw OperationError.invalidName("nazwa przestrzeni nie może być pusta.") }
+        if trimmed.isEmpty { throw OperationError.invalidName(tr("nazwa przestrzeni nie może być pusta.")) }
         if list.contains(where: { $0.name.compare(trimmed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) {
             throw OperationError.nameExists(trimmed)
         }

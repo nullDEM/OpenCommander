@@ -8,8 +8,8 @@ public enum PutBack {
         case occupied(String)
         public var errorDescription: String? {
             switch self {
-            case .unknownOrigin(let n): return "Nie wiadomo, skąd pochodzi „\(n)” — przenieś go z Kosza ręcznie (np. w Finderze: Odłóż z powrotem)."
-            case .occupied(let n): return "W pierwotnym miejscu jest już element o nazwie „\(n)” — nic nie zostało nadpisane."
+            case .unknownOrigin(let n): return tr("Nie wiadomo, skąd pochodzi „\(n)” — przenieś go z Kosza ręcznie (np. w Finderze: Odłóż z powrotem).")
+            case .occupied(let n): return tr("W pierwotnym miejscu jest już element o nazwie „\(n)” — nic nie zostało nadpisane.")
             }
         }
     }

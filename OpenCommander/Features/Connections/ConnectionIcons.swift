@@ -6,10 +6,10 @@ enum ConnectionIcons {
     }
     static func statusText(_ s: ConnectionManager.State) -> String {
         switch s {
-        case .disconnected: return "rozłączono"
-        case .connecting: return "łączenie…"
-        case .connected: return "połączono"
-        case .failed: return "błąd"
+        case .disconnected: return tr("rozłączono")
+        case .connecting: return tr("łączenie…")
+        case .connected: return tr("połączono")
+        case .failed: return tr("błąd")
         }
     }
 }

@@ -69,6 +69,8 @@ public final class PanelState: Identifiable {
     /// Najkrótszy odstęp między odświeżeniami wywołanymi przez obserwatora folderu (folder z ciągłym ruchem nie zaleje interfejsu).
     static let minWatcherReloadInterval: TimeInterval = 0.5
     @ObservationIgnored private var generation = 0
+    /// Folder zapamiętany z poprzedniej sesji mógł zniknąć: pierwsze ładowanie pokaże wtedy najbliższy istniejący.
+    @ObservationIgnored public var recoversMissingFolder = false
     @ObservationIgnored private var watcher: DirectoryWatcher?
     @ObservationIgnored private var watchedPath: String?
 
@@ -112,6 +114,25 @@ public final class PanelState: Identifiable {
         public var knownSize: Int64 = 0
         public var withUnknownSize = 0
     }
+    // MARK: Zaznaczanie według wzorca
+
+    /// Dodaje do zaznaczenia (albo z niego usuwa) widoczne elementy pasujące do wzorców. Zwraca liczbę pasujących.
+    @discardableResult
+    public func select(matching patterns: NamePatterns, adding: Bool = true) -> Int {
+        let hits = Set(visibleEntries.filter { patterns.matches($0.name, isDirectory: $0.isNavigable) }.map(\.id))
+        if adding { selection.formUnion(hits) } else { selection.subtract(hits) }
+        return hits.count
+    }
+
+    public func invertSelection() { selection = Set(visibleEntries.map(\.id)).subtracting(selection) }
+
+    /// Zaznacza wszystkie widoczne pliki o takich rozszerzeniach, jakie mają zaznaczone pliki.
+    public func selectSameExtension() {
+        let wanted = Set(selectedEntries.filter { !$0.isNavigable }.map { ($0.name as NSString).pathExtension.lowercased() })
+        guard !wanted.isEmpty else { return }
+        selection.formUnion(visibleEntries.filter { !$0.isNavigable && wanted.contains(($0.name as NSString).pathExtension.lowercased()) }.map(\.id))
+    }
+
     public var selectionSummary: SelectionSummary {
         var summary = SelectionSummary()
         guard !selection.isEmpty else { return summary }
@@ -311,13 +332,14 @@ public final class PanelState: Identifiable {
         let hidden = showHidden
         // Obserwujemy folder *przed* odczytem: zmiana zrobiona w trakcie listowania nie przepadnie (zdarzenie w trakcie
         // ładowania ustawia `needsReload`, a po zatwierdzeniu wyniku folder jest czytany jeszcze raz). Za Strata Files.
-        if target.isFileURL { watchIfNeeded(target) }
+        // Samo otwarcie folderu do obserwacji też potrafi czekać na dysk sieciowy, więc dzieje się poza wątkiem głównym.
         let lister = localLister
         loadTask = Task { [weak self] in
             do {
+                if target.isFileURL { await self?.watchIfNeeded(target, generation: gen) }
                 let list: [FileEntry]
                 if let remote = target.remoteLocation {
-                    guard let lister = self?.remoteLister else { throw NetworkError.unsupported("brak obsługi połączeń zdalnych") }
+                    guard let lister = self?.remoteLister else { throw NetworkError.unsupported(tr("brak obsługi połączeń zdalnych")) }
                     list = try await lister(remote).filter { hidden || !$0.isHidden }
                 } else {
                     list = try await lister(target, hidden)
@@ -331,10 +353,16 @@ public final class PanelState: Identifiable {
                 return
             } catch {
                 guard let self, gen == self.generation else { return }
+                if self.recoversMissingFolder, target == self.location, target.isFileURL {
+                    self.recoversMissingFolder = false
+                    let near = await Task.detached { Locations.nearestExistingDirectory(target) }.value
+                    guard gen == self.generation else { return }
+                    if near.path != target.path { self.location = Self.normalize(near); self.load(self.location, mode: .none, select: nil); return }
+                }
                 self.isLoading = false
-                // Nie udało się wejść: obserwujemy z powrotem folder, który panel nadal pokazuje.
-                if self.location.isFileURL { self.watchIfNeeded(self.location) } else { self.stopWatching() }
                 self.loadError = OperationError.map(error, item: target.lastPathComponent)
+                // Nie udało się wejść: obserwujemy z powrotem folder, który panel nadal pokazuje.
+                if self.location.isFileURL { await self.watchIfNeeded(self.location, generation: gen) } else { self.stopWatching() }
             }
         }
     }
@@ -346,13 +374,17 @@ public final class PanelState: Identifiable {
     }
 
     /// Automatyczne odświeżanie po zmianach w bieżącym folderze (dodanie/usunięcie/zmiana nazwy elementu).
-    private func watchIfNeeded(_ url: URL) {
-        guard watchedPath != url.path else { return }
+    private func watchIfNeeded(_ url: URL, generation gen: Int) async {
+        guard gen == generation, watchedPath != url.path else { return }
         watcher?.stop()
+        watcher = nil
         watchedPath = url.path
-        watcher = DirectoryWatcher(url: url) { [weak self] in
-            Task { @MainActor in self?.reloadIfIdle() }
-        }
+        let onChange: @Sendable () -> Void = { [weak self] in Task { @MainActor in self?.reloadIfIdle() } }
+        let new = await Task.detached(priority: .userInitiated) { DirectoryWatcher(url: url, onChange: onChange) }.value
+        // W trakcie otwierania panel mógł przejść gdzie indziej albo ktoś inny zaczął obserwować ten sam folder.
+        guard watchedPath == url.path, watcher == nil else { new?.stop(); return }
+        watcher = new
+        if gen != generation { reloadIfIdle() }   // inne odświeżenie zdążyło przeczytać folder, zanim zaczęła się obserwacja
     }
 
     private func stopWatching() { watcher?.stop(); watcher = nil; watchedPath = nil }
@@ -398,12 +430,12 @@ public final class PanelState: Identifiable {
         }
         location = target
         if target.isFileURL {
-            watchIfNeeded(target)
-            refreshFreeSpace(for: target)
+            refreshFreeSpace(for: target)   // obserwacja trwa od początku ładowania
         } else {
             // Serwer zdalny: bez obserwatora zmian (odświeżanie ręczne/po operacjach) i bez informacji o wolnym miejscu.
             stopWatching(); freeSpace = nil
         }
+        recoversMissingFolder = false
         if changed { filterText = "" }
         // Kolejność mogła się zmienić w trakcie ładowania — wtedy sortujemy ponownie (rzadko).
         let ordered = sortedBy == (sortKey, sortAscending) ? list : FileSorter.sorted(list, by: sortKey, ascending: sortAscending, folderSizes: folderSizes)

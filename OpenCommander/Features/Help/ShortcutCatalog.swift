@@ -1,3 +1,4 @@
+import OpenCommanderCore
 import Foundation
 
 /// Jedna czynność i skróty, które ją wywołują.
@@ -8,7 +9,7 @@ struct ShortcutItem: Identifiable {
     var id: String { combos.joined(separator: "|") + text }
 
     private static let modifierNames: [Character: String] = ["⌘": "Command cmd", "⌥": "Option alt", "⇧": "Shift", "⌃": "Control ctrl"]
-    private static let keyNames = ["⌫": "Backspace", "←": "strzałka w lewo", "→": "strzałka w prawo", "↑": "strzałka w górę", "↓": "strzałka w dół"]
+    private static let keyNames = ["⌫": "Backspace", "←": tr("strzałka w lewo"), "→": tr("strzałka w prawo"), "↑": tr("strzałka w górę"), "↓": tr("strzałka w dół")]
 
     /// „⌥⌘←” → [„⌥”, „⌘”, „←”]; nazwy wieloliterowe („F5”, „Spacja”) zostają w całości.
     static func keys(_ combo: String) -> [String] {
@@ -23,7 +24,7 @@ struct ShortcutItem: Identifiable {
             Self.keys(combo).map { key in
                 key.first.flatMap { Self.modifierNames[$0] }?.components(separatedBy: " ").first ?? Self.keyNames[key] ?? key
             }.joined(separator: " ")
-        }.joined(separator: " lub ")
+        }.joined(separator: tr(" lub "))
     }
 
     /// Wszystkie słowa zapytania muszą wystąpić w opisie, skrócie albo nazwach klawiszy („cmd”, „shift”).
@@ -61,64 +62,68 @@ struct ShortcutGroup: Identifiable {
 
     /// Lista odpowiada menu (`AppCommands`) i obsłudze klawiszy w panelach.
     static let all: [ShortcutGroup] = [
-        ShortcutGroup("Nawigacja", "arrow.up.arrow.down", [
-            (["Tab", "⌘`"], "Przełącz aktywny panel"),
-            (["Enter", "⌘↓"], "Otwórz zaznaczone"),
-            (["⌘↑"], "Folder nadrzędny"),
-            (["⌘[", "⌘]"], "Wstecz / dalej"),
-            (["⌘L"], "Wpisz ścieżkę"),
-            (["⇧⌘O"], "Wybierz folder"),
-            (["⌘D"], "Dodaj do ulubionych lub usuń z nich"),
-            (["⌘R"], "Odśwież"),
+        ShortcutGroup(tr("Nawigacja"), "arrow.up.arrow.down", [
+            (["Tab", "⌘`"], tr("Przełącz aktywny panel")),
+            (["Enter", "⌘↓"], tr("Otwórz zaznaczone")),
+            (["⌘↑"], tr("Folder nadrzędny")),
+            (["⌘[", "⌘]"], tr("Wstecz / dalej")),
+            (["⌘L"], tr("Wpisz ścieżkę")),
+            (["⇧⌘O"], tr("Wybierz folder")),
+            (["⌘D"], tr("Dodaj do ulubionych lub usuń z nich")),
+            (["⌘R"], tr("Odśwież")),
         ]),
-        ShortcutGroup("Pliki i foldery", "folder", [
-            (["F2"], "Zmień nazwę"),
-            (["F4"], "Edytuj w edytorze tekstu"),
-            (["F5"], "Kopiuj do drugiego panelu"),
-            (["F6"], "Przenieś do drugiego panelu"),
-            (["F7", "⇧⌘N"], "Nowy folder"),
-            (["F8", "⌘⌫"], "Przenieś do Kosza (na serwerze: usuń po potwierdzeniu)"),
-            (["⌥⌘R"], "Pokaż w Finderze"),
-            (["⌥⌘T"], "Otwórz Terminal w folderze"),
-            (["⌘E"], "Wysuń wolumin aktywnego panelu"),
+        ShortcutGroup(tr("Pliki i foldery"), "folder", [
+            (["F2"], tr("Zmień nazwę")),
+            (["F4"], tr("Edytuj w edytorze tekstu")),
+            (["F5"], tr("Kopiuj do drugiego panelu")),
+            (["F6"], tr("Przenieś do drugiego panelu")),
+            (["F7", "⇧⌘N"], tr("Nowy folder")),
+            (["F8", "⌘⌫"], tr("Przenieś do Kosza (na serwerze: usuń po potwierdzeniu)")),
+            (["⌘Z"], tr("Cofnij zmianę nazwy lub przeniesienie")),
+            (["⌥⌘R"], tr("Pokaż w Finderze")),
+            (["⌥⌘T"], tr("Otwórz Terminal w folderze")),
+            (["⌘E"], tr("Wysuń wolumin aktywnego panelu")),
         ]),
-        ShortcutGroup("Widok i podgląd", "eye", [
-            (["Spacja"], "Szybki podgląd"),
-            (["F3"], "Panel podglądu na żywo"),
-            (["⌘I"], "Panel informacji"),
-            (["⌘1", "⌘2"], "Lista / ikony"),
-            (["⌥⌘←", "⌥⌘→"], "Ukryj lub pokaż lewy / prawy panel"),
-            (["⇧⌘."], "Pokaż lub ukryj pliki ukryte"),
+        ShortcutGroup(tr("Widok i podgląd"), "eye", [
+            ([tr("Spacja")], tr("Szybki podgląd")),
+            (["F3"], tr("Panel podglądu na żywo")),
+            (["⌘I"], tr("Panel informacji")),
+            (["⌘1", "⌘2"], tr("Lista / ikony")),
+            (["⌥⌘←", "⌥⌘→"], tr("Ukryj lub pokaż lewy / prawy panel")),
+            (["⇧⌘."], tr("Pokaż lub ukryj pliki ukryte")),
         ]),
-        ShortcutGroup("Szukanie i narzędzia", "magnifyingglass", [
-            (["⌘F"], "Szukaj w folderze i podfolderach (Esc zamyka)"),
-            (["⌘K"], "Paleta poleceń"),
-            (["⇧⌘R"], "Zmień nazwy zaznaczonych"),
-            (["⇧⌘K"], "Porównaj i synchronizuj foldery"),
-            (["⌥⌘U"], "Mapa zajętości dysku"),
-            (["⌘Y"], "Historia operacji"),
-            (["⌥⌘K"], "Menedżer połączeń"),
+        ShortcutGroup(tr("Szukanie i narzędzia"), "magnifyingglass", [
+            (["⌘F"], tr("Szukaj w folderze i podfolderach (Esc zamyka)")),
+            (["⌘K"], tr("Paleta poleceń")),
+            (["⇧⌘R"], tr("Zmień nazwy zaznaczonych")),
+            (["⇧⌘K"], tr("Porównaj i synchronizuj foldery")),
+            (["⌥⌘U"], tr("Mapa zajętości dysku")),
+            (["⌘Y"], tr("Historia operacji")),
+            (["⌥⌘K"], tr("Menedżer połączeń")),
         ]),
-        ShortcutGroup("Schowek", "doc.on.clipboard", [
-            (["⌘C", "⌥C"], "Kopiuj zaznaczone pliki"),
-            (["⌘V", "⌥V"], "Wklej pliki do aktywnego panelu"),
-            (["⌥⌘C"], "Kopiuj ścieżkę"),
-            (["⌘A"], "Zaznacz wszystko"),
+        ShortcutGroup(tr("Schowek"), "doc.on.clipboard", [
+            (["⌘C", "⌥C"], tr("Kopiuj zaznaczone pliki")),
+            (["⌘V", "⌥V"], tr("Wklej pliki do aktywnego panelu")),
+            (["⌥⌘C"], tr("Kopiuj ścieżkę")),
+            (["⌘A"], tr("Zaznacz wszystko")),
+            (["⇧⌘A"], tr("Zaznacz według wzorca")),
+            (["⇧⌘I"], tr("Odwróć zaznaczenie")),
         ]),
-        ShortcutGroup("Karty i przestrzenie", "square.on.square", [
-            (["⌘T"], "Nowa karta"),
-            (["⌘W"], "Zamknij kartę (ostatnia zamyka okno)"),
-            (["⇧⌘[", "⇧⌘]"], "Poprzednia / następna karta"),
-            (["⌥⌘S"], "Zapisz przestrzeń roboczą"),
+        ShortcutGroup(tr("Karty i przestrzenie"), "square.on.square", [
+            (["⌘T"], tr("Nowa karta")),
+            (["⌘W"], tr("Zamknij kartę (ostatnia zamyka okno)")),
+            (["⇧⌘[", "⇧⌘]"], tr("Poprzednia / następna karta")),
+            (["⌥⌘S"], tr("Zapisz przestrzeń roboczą")),
         ]),
-        ShortcutGroup("Mysz", "computermouse", [
-            (["Przeciągnij"], "Przenieś na drugi panel (na inny wolumin: kopiuj)"),
-            (["⌥Przeciągnij"], "Zawsze kopiuj"),
-            (["Dwuklik"], "Na separatorze: panele po równo"),
-            (["Prawy klik"], "Menu kontekstowe; na nagłówku listy: wybór kolumn"),
+        ShortcutGroup(tr("Mysz"), "computermouse", [
+            ([tr("Przeciągnij")], tr("Przenieś na drugi panel (na inny wolumin: kopiuj)")),
+            ([tr("⌥Przeciągnij")], tr("Zawsze kopiuj")),
+            ([tr("Do Findera")], tr("Przeciągnij plik z serwera, żeby go pobrać")),
+            ([tr("Dwuklik")], tr("Na separatorze: panele po równo")),
+            ([tr("Prawy klik")], tr("Menu kontekstowe; na nagłówku listy: wybór kolumn")),
         ]),
-        ShortcutGroup("Pomoc", "questionmark.circle", [
-            (["⇧⌘/"], "To okno"),
+        ShortcutGroup(tr("Pomoc"), "questionmark.circle", [
+            (["⇧⌘/"], tr("To okno")),
         ]),
     ]
 }

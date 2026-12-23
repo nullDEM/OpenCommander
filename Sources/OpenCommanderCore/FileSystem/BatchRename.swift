@@ -85,12 +85,12 @@ public enum BatchRename {
         do { try FileService.validate(name: newName) } catch { return error.localizedDescription }
         let dir = e.url.deletingLastPathComponent()
         let key = FileFilter.fold(newName) + "|" + dir.path
-        if (seen[key] ?? 0) > 1 { return "kilka elementów dostałoby tę samą nazwę" }
+        if (seen[key] ?? 0) > 1 { return tr("kilka elementów dostałoby tę samą nazwę") }
         // Cel zajęty przez inny zaznaczony element (zamiana/łańcuch) — odrzucamy, by niczego nie nadpisać.
-        if currentNames.contains(key), !FileService.foldedEqual(e.name, newName) { return "nazwa zajęta przez inny zaznaczony element" }
+        if currentNames.contains(key), !FileService.foldedEqual(e.name, newName) { return tr("nazwa zajęta przez inny zaznaczony element") }
         let target = dir.appendingPathComponent(newName)
         if FileService.exists(target), !(FileService.foldedEqual(e.name, newName) && FileService.isSameFile(e.url, target)) {
-            return "element o tej nazwie już istnieje"
+            return tr("element o tej nazwie już istnieje")
         }
         return nil
     }
@@ -99,6 +99,8 @@ public enum BatchRename {
         public var renamed = 0
         public var failures: [String] = []
         public var newURLs: [URL] = []
+        /// Wykonane zmiany (do cofnięcia).
+        public var moves: [(from: URL, to: URL)] = []
     }
 
     /// Wykonuje tylko pozycje o statusie `.ok`; błąd jednej nie zatrzymuje pozostałych (raportowany jest na końcu).
@@ -107,7 +109,7 @@ public enum BatchRename {
         for item in items where item.status == .ok {
             do {
                 let url = try FileService.rename(item.source, to: item.newName, journal: journal)
-                out.renamed += 1; out.newURLs.append(url)
+                out.renamed += 1; out.newURLs.append(url); out.moves.append((item.source, url))
             } catch {
                 out.failures.append("„\(item.oldName)”: \(error.localizedDescription)")
             }

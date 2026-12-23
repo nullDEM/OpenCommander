@@ -21,11 +21,11 @@ public enum SyncMode: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .leftToRight: return "Lewy → prawy (uzupełnij)"
-        case .rightToLeft: return "Prawy → lewy (uzupełnij)"
-        case .bothWays: return "W obie strony (nowszy wygrywa)"
-        case .mirrorLeft: return "Lustro: prawy jak lewy"
-        case .mirrorRight: return "Lustro: lewy jak prawy"
+        case .leftToRight: return tr("Lewy → prawy (uzupełnij)")
+        case .rightToLeft: return tr("Prawy → lewy (uzupełnij)")
+        case .bothWays: return tr("W obie strony (nowszy wygrywa)")
+        case .mirrorLeft: return tr("Lustro: prawy jak lewy")
+        case .mirrorRight: return tr("Lustro: lewy jak prawy")
         }
     }
 }
@@ -53,7 +53,7 @@ public enum FolderSync {
     public enum Refusal: Error, Equatable, LocalizedError {
         case truncated
         public var errorDescription: String? {
-            "Porównanie jest obcięte (za dużo różnic) — synchronizacja na niepełnym obrazie mogłaby pominąć lub zastąpić niewłaściwe pliki. Zawęź foldery."
+            tr("Porównanie jest obcięte (za dużo różnic) — synchronizacja na niepełnym obrazie mogłaby pominąć lub zastąpić niewłaściwe pliki. Zawęź foldery.")
         }
     }
 
@@ -78,23 +78,24 @@ public enum FolderSync {
             case .differs:
                 // Folder po jednej stronie, plik po drugiej: rozmiar folderu jest nieznany (nil).
                 if item.leftSize == nil || item.rightSize == nil {
-                    plan.conflicts.append((path, "po jednej stronie folder, po drugiej plik")); continue
+                    plan.conflicts.append((path, tr("po jednej stronie folder, po drugiej plik"))); continue
                 }
                 let newer = newerSide(item)
+                let undecided = item.leftDate == nil || item.rightDate == nil ? tr("inny rozmiar, a serwer nie podaje wiarygodnej daty") : tr("ta sama data, inny rozmiar")
                 switch mode {
                 case .mirrorLeft: plan.toRight.append(path)
                 case .mirrorRight: plan.toLeft.append(path)
                 case .leftToRight:
                     if newer == .left { plan.toRight.append(path) }
-                    else { plan.conflicts.append((path, newer == .right ? "po prawej jest nowsza wersja" : "ta sama data, inny rozmiar")) }
+                    else { plan.conflicts.append((path, newer == .right ? tr("po prawej jest nowsza wersja") : undecided)) }
                 case .rightToLeft:
                     if newer == .right { plan.toLeft.append(path) }
-                    else { plan.conflicts.append((path, newer == .left ? "po lewej jest nowsza wersja" : "ta sama data, inny rozmiar")) }
+                    else { plan.conflicts.append((path, newer == .left ? tr("po lewej jest nowsza wersja") : undecided)) }
                 case .bothWays:
                     switch newer {
                     case .left: plan.toRight.append(path)
                     case .right: plan.toLeft.append(path)
-                    case nil: plan.conflicts.append((path, "ta sama data, inny rozmiar"))
+                    case nil: plan.conflicts.append((path, undecided))
                     }
                 }
             }
@@ -110,20 +111,31 @@ public enum FolderSync {
         return l > r ? .left : .right
     }
 
+    /// Tryby dostępne, gdy jedna strona jest na serwerze: tylko uzupełnianie w jednym kierunku. Lustro usuwałoby
+    /// pliki z serwera bez Kosza, a „nowszy wygrywa” zależałoby od zegara serwera.
+    public static let serverModes: [SyncMode] = [.leftToRight, .rightToLeft]
+
+    /// `base/ścieżka/względna` także dla adresów serwera (`appendingPathComponent` koduje znaki inaczej niż `RemoteLocation`).
+    public static func child(_ base: URL, _ relative: String, isDirectory: Bool = false) -> URL {
+        guard let server = RemoteLocation(url: base) else { return isDirectory ? base.appendingPathComponent(relative, isDirectory: true) : base.appendingPathComponent(relative) }
+        return RemoteLocation(connectionID: server.connectionID, path: RemotePath(parsing: server.path.string + "/" + relative)).url
+    }
+
     /// Operacje realizujące plan: kopie grupowane według folderu nadrzędnego (zachowują strukturę), z decyzją
     /// „zastąp” dla konfliktów nazw (stara wersja → Kosz), oraz przeniesienie nadmiarowych elementów do Kosza.
     public static func operations(for plan: SyncPlan, left: URL, right: URL) -> [FileOperation] {
         func copies(_ paths: [String], from: URL, to: URL) -> [FileOperation] {
             let grouped = Dictionary(grouping: paths) { ($0 as NSString).deletingLastPathComponent }
             return grouped.sorted { $0.key < $1.key }.map { parent, group in
-                FileOperation(kind: .copy, sources: group.sorted().map { from.appendingPathComponent($0) },
-                              destination: parent.isEmpty ? to : to.appendingPathComponent(parent, isDirectory: true),
+                FileOperation(kind: .copy, sources: group.sorted().map { child(from, $0) },
+                              destination: parent.isEmpty ? to : child(to, parent, isDirectory: true),
                               conflictPolicy: .replace)
             }
         }
         var ops = copies(plan.toRight, from: left, to: right) + copies(plan.toLeft, from: right, to: left)
-        if !plan.trashRight.isEmpty { ops.append(FileOperation(kind: .trash, sources: plan.trashRight.sorted().map { right.appendingPathComponent($0) })) }
-        if !plan.trashLeft.isEmpty { ops.append(FileOperation(kind: .trash, sources: plan.trashLeft.sorted().map { left.appendingPathComponent($0) })) }
+        // Serwer nie ma Kosza: plan z usuwaniem nigdy nie zamienia się tam w operację.
+        if !plan.trashRight.isEmpty, !right.isRemoteLocation { ops.append(FileOperation(kind: .trash, sources: plan.trashRight.sorted().map { right.appendingPathComponent($0) })) }
+        if !plan.trashLeft.isEmpty, !left.isRemoteLocation { ops.append(FileOperation(kind: .trash, sources: plan.trashLeft.sorted().map { left.appendingPathComponent($0) })) }
         return ops
     }
 }

@@ -62,7 +62,7 @@ public enum DuplicateFinder {
                 scanned += part.files.count
                 next += part.dirs
             }
-            progress(.init(phase: "Skanowanie folderów", done: scanned, total: 0))
+            progress(.init(phase: tr("Skanowanie folderów"), done: scanned, total: 0))
             frontier = next
         }
         let candidates = bySize.filter { $0.value.count > 1 }.sorted { $0.key < $1.key }
@@ -75,7 +75,7 @@ public enum DuplicateFinder {
         let quick = try ParallelWork.map(flat, stop: stop) { item, stop -> (hash: String, complete: Bool)? in
             let q = try? quickHash(item.file.url, size: item.size, stop: stop)
             let done = reporter.advance()
-            reporter.emit(.init(phase: "Porównywanie zawartości", done: done, total: total), force: done == total)
+            reporter.emit(.init(phase: tr("Porównywanie zawartości"), done: done, total: total), force: done == total)
             return q
         }
 
@@ -107,7 +107,7 @@ public enum DuplicateFinder {
         let checked = ThrottledProgress(progress)
         let full = try ParallelWork.map(fullItems, stop: stop) { file, stop -> String? in
             let h = try? hash(file.url, stop: stop)
-            checked.emit(.init(phase: "Sprawdzanie pełnej zawartości", done: checked.advance(), total: 0))
+            checked.emit(.init(phase: tr("Sprawdzanie pełnej zawartości"), done: checked.advance(), total: 0))
             return h
         }
         offset = 0

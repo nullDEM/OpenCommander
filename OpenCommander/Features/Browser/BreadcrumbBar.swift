@@ -13,7 +13,7 @@ struct BreadcrumbBar: View, Equatable {
     private var items: [Breadcrumb] {
         guard let r = url.remoteLocation else { return Breadcrumbs.items(for: url) }
         // Serwer zdalny: korzeń to nazwa połączenia, dalej składowe ścieżki zdalnej.
-        var out = [Breadcrumb(title: serverName ?? "Serwer", url: RemoteLocation(connectionID: r.connectionID, path: .root).url)]
+        var out = [Breadcrumb(title: serverName ?? tr("Serwer"), url: RemoteLocation(connectionID: r.connectionID, path: .root).url)]
         var path = RemotePath.root
         for c in r.path.components {
             path = (try? path.appending(c)) ?? path

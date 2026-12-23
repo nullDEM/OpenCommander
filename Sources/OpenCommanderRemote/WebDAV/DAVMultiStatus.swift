@@ -23,17 +23,17 @@ enum DAVMultiStatusParser {
     static let maxBytes = 16 * 1024 * 1024
 
     static func parse(_ data: Data) throws -> [DAVResponseItem] {
-        guard data.count <= maxBytes else { throw NetworkError.invalidResponse("odpowiedź serwera jest zbyt duża") }
+        guard data.count <= maxBytes else { throw NetworkError.invalidResponse(tr("odpowiedź serwera jest zbyt duża")) }
         // Nie dopuszczamy definicji typu dokumentu ani encji (ochrona przed XXE / „billion laughs”).
         // DOCTYPE może wystąpić wyłącznie przed elementem głównym, więc wystarczy początek dokumentu.
         // Dokumenty w UTF-16/32 (bajty NUL) przeszłyby kontrolę tekstową poniżej, a parser i tak by je odczytał — odrzucamy je.
         if data.contains(0) {
-            throw NetworkError.invalidResponse("odpowiedź ma nieobsługiwane kodowanie (oczekiwano UTF-8)")
+            throw NetworkError.invalidResponse(tr("odpowiedź ma nieobsługiwane kodowanie (oczekiwano UTF-8)"))
         }
         // Słowa kluczowe DTD w XML są wielkimi literami; szukamy w całym dokumencie (a nie tylko na początku),
         // bo przed DOCTYPE może stać dowolnie długi komentarz.
         for marker in ["<!DOCTYPE", "<!ENTITY"] where data.range(of: Data(marker.utf8)) != nil {
-            throw NetworkError.invalidResponse("odpowiedź zawiera niedozwoloną definicję typu dokumentu")
+            throw NetworkError.invalidResponse(tr("odpowiedź zawiera niedozwoloną definicję typu dokumentu"))
         }
         let delegate = Delegate()
         let parser = XMLParser(data: data)
@@ -42,7 +42,7 @@ enum DAVMultiStatusParser {
         parser.shouldReportNamespacePrefixes = false
         parser.delegate = delegate
         guard parser.parse(), delegate.error == nil else {
-            throw NetworkError.invalidResponse("nieprawidłowy XML Multi-Status")
+            throw NetworkError.invalidResponse(tr("nieprawidłowy XML Multi-Status"))
         }
         return delegate.items
     }

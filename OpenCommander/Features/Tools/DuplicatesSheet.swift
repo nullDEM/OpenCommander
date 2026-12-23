@@ -81,7 +81,7 @@ struct DuplicatesSheet: View {
     /// Nigdy nie pozwalamy zaznaczyć wszystkich kopii w grupie — jedna zawsze zostaje.
     private func requestTrash() {
         if let bad = groups.first(where: { g in g.files.allSatisfy { marked.contains($0.url) } }) {
-            error = "W grupie „\(bad.files[0].url.lastPathComponent)” zaznaczono wszystkie kopie. Odznacz co najmniej jedną."
+            error = tr("W grupie „\(bad.files[0].url.lastPathComponent)” zaznaczono wszystkie kopie. Odznacz co najmniej jedną.")
             return
         }
         error = nil
@@ -90,7 +90,7 @@ struct DuplicatesSheet: View {
 
     private func start() {
         groups = []; marked = []; finished = false; error = nil
-        phase = "Skanowanie folderów"; progress = (0, 0)
+        phase = tr("Skanowanie folderów"); progress = (0, 0)
         let hidden = state.showHidden
         task = Task {
             do {

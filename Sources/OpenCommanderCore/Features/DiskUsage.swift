@@ -141,7 +141,7 @@ public enum DiskUsage {
         node.children.sort { $0.size > $1.size }
         guard node.children.count > keptChildren else { return }
         let rest = node.children[keptChildren...]
-        let aggregate = DiskNode(name: "Pozostałe (\(rest.count))", url: node.url, isDirectory: false, isAggregate: true,
+        let aggregate = DiskNode(name: tr("Pozostałe (\(rest.count))"), url: node.url, isDirectory: false, isAggregate: true,
                                  size: rest.reduce(0) { $0 + $1.size }, fileCount: rest.reduce(0) { $0 + $1.fileCount })
         node.children = Array(node.children[..<keptChildren]) + [aggregate]
     }

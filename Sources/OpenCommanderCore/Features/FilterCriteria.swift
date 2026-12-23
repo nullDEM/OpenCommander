@@ -9,15 +9,15 @@ public struct FilterCriteria: Equatable, Sendable {
         public var id: String { rawValue }
         public var title: String {
             switch self {
-            case .any: return "Każdy rodzaj"
-            case .folders: return "Foldery"
-            case .images: return "Obrazy"
-            case .videos: return "Wideo"
+            case .any: return tr("Każdy rodzaj")
+            case .folders: return tr("Foldery")
+            case .images: return tr("Obrazy")
+            case .videos: return tr("Wideo")
             case .audio: return "Audio"
             case .pdf: return "PDF"
-            case .documents: return "Dokumenty"
-            case .code: return "Kod i tekst"
-            case .archives: return "Archiwa"
+            case .documents: return tr("Dokumenty")
+            case .code: return tr("Kod i tekst")
+            case .archives: return tr("Archiwa")
             }
         }
     }
@@ -26,11 +26,11 @@ public struct FilterCriteria: Equatable, Sendable {
         public var id: Int { rawValue }
         public var title: String {
             switch self {
-            case .any: return "Kiedykolwiek"
-            case .today: return "Dziś"
-            case .week: return "Ostatnie 7 dni"
-            case .month: return "Ostatnie 30 dni"
-            case .year: return "Ostatni rok"
+            case .any: return tr("Kiedykolwiek")
+            case .today: return tr("Dziś")
+            case .week: return tr("Ostatnie 7 dni")
+            case .month: return tr("Ostatnie 30 dni")
+            case .year: return tr("Ostatni rok")
             }
         }
     }
@@ -39,7 +39,7 @@ public struct FilterCriteria: Equatable, Sendable {
         public var id: Int64 { rawValue }
         public var title: String {
             switch self {
-            case .any: return "Dowolny rozmiar"
+            case .any: return tr("Dowolny rozmiar")
             case .kb100: return "> 100 KB"
             case .mb1: return "> 1 MB"
             case .mb100: return "> 100 MB"
@@ -71,7 +71,7 @@ public struct FilterCriteria: Equatable, Sendable {
         }
     }
 
-    static func matches(_ kind: Kind, _ e: FileEntry) -> Bool {
+    public static func matches(_ kind: Kind, _ e: FileEntry) -> Bool {
         let t = e.contentType
         func conforms(_ u: UTType) -> Bool { t?.conforms(to: u) ?? false }
         switch kind {

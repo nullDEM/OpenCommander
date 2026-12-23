@@ -144,7 +144,7 @@ struct ConnectionFormSheet: View {
         let dialog = NSOpenPanel()
         dialog.canChooseFiles = true; dialog.canChooseDirectories = false; dialog.allowsMultipleSelection = false
         dialog.directoryURL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent(".ssh", isDirectory: true)
-        dialog.prompt = "Wybierz"; dialog.message = "Wybierz plik klucza prywatnego (zapisana zostanie tylko jego ścieżka)"
+        dialog.prompt = tr("Wybierz"); dialog.message = tr("Wybierz plik klucza prywatnego (zapisana zostanie tylko jego ścieżka)")
         if dialog.runModal() == .OK, let url = dialog.url { draft.keyFilePath = url.path }
     }
 
@@ -164,7 +164,7 @@ struct ConnectionFormSheet: View {
     private func save() {
         saveError = nil
         do {
-            try state.connections.save(draft, password: password, passphrase: passphrase, rememberPassword: remember)
+            try state.saveConnection(draft, password: password, passphrase: passphrase, remember: remember)
             state.sheet = .connections
         } catch {
             saveError = ConnectionManager.networkError(error, secrets: [password, passphrase]).localizedDescription

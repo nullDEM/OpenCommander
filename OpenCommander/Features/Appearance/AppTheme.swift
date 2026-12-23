@@ -1,3 +1,4 @@
+import OpenCommanderCore
 import SwiftUI
 import AppKit
 
@@ -8,9 +9,9 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .auto: return "Automatycznie"
-        case .light: return "Jasny"
-        case .dark: return "Ciemny"
+        case .auto: return tr("Automatycznie")
+        case .light: return tr("Jasny")
+        case .dark: return tr("Ciemny")
         }
     }
 
@@ -40,15 +41,15 @@ enum AccentChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: return "Jak w ustawieniach systemu"
-        case .blue: return "Niebieski"
-        case .purple: return "Fioletowy"
-        case .pink: return "Różowy"
-        case .red: return "Czerwony"
-        case .orange: return "Pomarańczowy"
-        case .yellow: return "Żółty"
-        case .green: return "Zielony"
-        case .graphite: return "Grafitowy"
+        case .system: return tr("Jak w ustawieniach systemu")
+        case .blue: return tr("Niebieski")
+        case .purple: return tr("Fioletowy")
+        case .pink: return tr("Różowy")
+        case .red: return tr("Czerwony")
+        case .orange: return tr("Pomarańczowy")
+        case .yellow: return tr("Żółty")
+        case .green: return tr("Zielony")
+        case .graphite: return tr("Grafitowy")
         }
     }
 

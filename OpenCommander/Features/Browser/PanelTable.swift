@@ -36,7 +36,8 @@ struct PanelTable: View {
         let scale = state.showSizeBars ? SizeScale(entries: panel.visibleEntries, folderSizes: panel.folderSizes) : nil
         Table(of: FileEntry.self, selection: $panel.selection, sortOrder: $panel.sortComparators, columnCustomization: $columns) {
             TableColumn("Nazwa", value: \.name) { entry in
-                NameCell(entry: entry, base: panel.isRecursiveSearch ? panel.location : nil, tags: panel.tags[entry.id] ?? [])
+                NameCell(entry: entry, base: panel.isRecursiveSearch ? panel.location : nil, tags: panel.tags[entry.id] ?? [], typeColors: state.prefs.typeColors)
+                    .frame(minHeight: state.prefs.density.rowHeight - 4)
             }
             .width(min: 90, ideal: 170)
             .customizationID("name")

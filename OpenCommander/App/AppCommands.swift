@@ -3,6 +3,7 @@ import OpenCommanderCore
 
 struct AppCommands: Commands {
     @Bindable var state: AppState
+    @Bindable var prefs: Preferences
     @Environment(\.openWindow) private var openWindow
     /// Lista plików na `NSTableView` (macOS 15+). Wyłączenie wraca do tabeli SwiftUI.
     @AppStorage(FileListSetting.key) private var fastFileList = true
@@ -24,6 +25,12 @@ struct AppCommands: Commands {
                 .keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(state.isBusyWithDialog)
         }
+        CommandGroup(replacing: .undoRedo) {
+            Button(state.undoTitle) { state.undo() }
+                .keyboardShortcut("z", modifiers: .command)
+            Button("Ponów pisanie") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+        }
         CommandGroup(replacing: .pasteboard) {
             Button("Wytnij") { NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) }
                 .keyboardShortcut("x", modifiers: .command)
@@ -39,6 +46,14 @@ struct AppCommands: Commands {
             .keyboardShortcut("v", modifiers: .command)
             Button("Zaznacz wszystko") { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) }
                 .keyboardShortcut("a", modifiers: .command)
+            Button("Zaznacz według wzorca…") { state.requestPattern() }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(state.isBusyWithDialog)
+            Button("Zaznacz pliki z tym samym rozszerzeniem") { state.activePanel.selectSameExtension() }
+                .disabled(state.isBusyWithDialog || state.activePanel.selection.isEmpty)
+            Button("Odwróć zaznaczenie") { state.activePanel.invertSelection() }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+                .disabled(state.isBusyWithDialog)
         }
         CommandGroup(replacing: .saveItem) {
             Button("Zamknij kartę") { state.closeActiveTabOrWindow() }
@@ -58,12 +73,21 @@ struct AppCommands: Commands {
             }
             Divider()
             Button("Zaufane serwery SSH…") { state.sheet = .trustedHosts }.disabled(state.isBusyWithDialog)
+            Button("Importuj serwery (FileZilla, SSH)…") { state.sheet = .importServers }.disabled(state.isBusyWithDialog)
             Button("Importuj zaufanie z known_hosts…") { state.sheet = .importKnownHosts }.disabled(state.isBusyWithDialog)
             Divider()
             Picker("Równoległe transfery", selection: $state.parallelTransfers) {
                 Text("1 (po kolei)").tag(1)
                 ForEach(2...4, id: \.self) { Text("\($0) pliki naraz").tag($0) }
             }
+            Picker("Limit prędkości", selection: $prefs.speedLimit) {
+                ForEach(Preferences.speedChoices, id: \.self) { Text(Preferences.speedTitle($0)).tag($0) }
+            }
+            Button("Ustawienia transferów…") { state.sheet = .transferOptions }.disabled(state.isBusyWithDialog)
+            Divider()
+            Button("Kopie serwera…") { state.sheet = .serverBackups }.disabled(state.isBusyWithDialog)
+            Button("Znajdź resztki na serwerze…") { state.requestLeftovers() }
+                .disabled(state.isBusyWithDialog || !state.activePanel.isRemote)
         }
         CommandMenu("Karty") {
             Button("Nowa karta") { state.newTab() }
@@ -121,6 +145,8 @@ struct AppCommands: Commands {
             Menu("Kopiuj ścieżkę jako") {
                 ForEach(PathFormat.allCases) { f in Button(f.title) { state.copyPaths(f) } }
             }
+            Button("Uprawnienia…") { state.requestPermissions() }
+                .disabled(state.isBusyWithDialog || state.activePanel.selection.isEmpty)
             Button("Edytuj") { state.editSelection() }
                 .keyboardShortcut(fKey(4), modifiers: [])
                 .disabled(state.isBusyWithDialog || state.activePanel.isRemote || state.activePanel.selection.isEmpty)
@@ -149,8 +175,10 @@ struct AppCommands: Commands {
                 .disabled(state.isBusyWithDialog || state.activePanel.selection.isEmpty)
             Button("Porównaj foldery obu paneli…") { state.requestCompare() }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
-                .disabled(state.isBusyWithDialog || state.panelVisibility.isSinglePanel || state.left.location == state.right.location)
+                .disabled(state.isBusyWithDialog || !state.canCompare)
             Button("Znajdź duplikaty w tym folderze…") { state.requestDuplicates() }
+            Button("Sumy kontrolne SHA-256…") { state.requestChecksums() }
+                .disabled(state.isBusyWithDialog || state.activePanel.isRemote || state.activePanel.selection.isEmpty)
             Button("Historia operacji…") { state.sheet = .history }
                 .keyboardShortcut("y", modifiers: .command)
                 .disabled(state.isBusyWithDialog)
@@ -180,6 +208,11 @@ struct AppCommands: Commands {
                 .keyboardShortcut(fKey(3), modifiers: [])
             Toggle("Pasek klawiszy F", isOn: $state.showFunctionKeys)
             Toggle("Paski rozmiaru", isOn: $state.showSizeBars)
+            Toggle("Kolory typów plików", isOn: $prefs.typeColors)
+            Picker("Gęstość listy", selection: $prefs.density) {
+                ForEach(ListDensity.allCases) { Text($0.title).tag($0) }
+            }
+            LanguagePicker(prefs: state.prefs)
             Divider()
             Toggle("Lewy panel", isOn: $state.showsLeftPanel)
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
@@ -220,6 +253,21 @@ struct AppCommands: Commands {
             Button("Przełącz panel") { state.switchPanel() }
                 .keyboardShortcut("`", modifiers: .command)
                 .disabled(state.panelVisibility.isSinglePanel)
+        }
+    }
+}
+
+/// Język interfejsu; macOS wczytuje tłumaczenia przy starcie, więc zmiana działa po ponownym uruchomieniu.
+struct LanguagePicker: View {
+    @Bindable var prefs: Preferences
+    var body: some View {
+        Picker("Język", selection: $prefs.language) {
+            ForEach(AppLanguage.allCases) { Text(verbatim: $0.title).tag($0) }
+        }
+        .onChange(of: prefs.language) { _, _ in
+            let a = NSAlert()
+            a.messageText = tr("Język zmieni się po ponownym uruchomieniu aplikacji.")
+            a.runModal()
         }
     }
 }

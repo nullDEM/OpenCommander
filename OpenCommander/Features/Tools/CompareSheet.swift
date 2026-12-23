@@ -15,6 +15,11 @@ struct CompareSheet: View {
     @State private var syncMode: SyncMode = .leftToRight
     @State private var showPlan = false
     @State private var confirmSync = false
+    @State private var scanned = 0
+    @State private var task: Task<Void, Never>?
+
+    private var withServer: Bool { left.isRemoteLocation || right.isRemoteLocation }
+    private func path(_ u: URL) -> String { u.remoteLocation.map { "\(state.serverName(for: u)): \($0.path.string)" } ?? u.path }
 
     private var plan: Result<SyncPlan, Error>? {
         guard let diff else { return nil }
@@ -41,13 +46,13 @@ struct CompareSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Porównanie folderów").font(.headline)
             VStack(alignment: .leading, spacing: 2) {
-                Label(left.path, systemImage: "arrow.left.square").lineLimit(1).truncationMode(.head)
-                Label(right.path, systemImage: "arrow.right.square").lineLimit(1).truncationMode(.head)
+                Label(path(left), systemImage: "arrow.left.square").lineLimit(1).truncationMode(.head)
+                Label(path(right), systemImage: "arrow.right.square").lineLimit(1).truncationMode(.head)
             }
             .font(.callout).foregroundStyle(.secondary)
 
             Picker("Pokaż", selection: $filter) {
-                ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(Filter.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
 
             ZStack {
@@ -68,17 +73,21 @@ struct CompareSheet: View {
                     TableColumn("Lewy") { Text(describe($0.leftSize, $0.leftDate)).foregroundStyle(.secondary).lineLimit(1) }
                     TableColumn("Prawy") { Text(describe($0.rightSize, $0.rightDate)).foregroundStyle(.secondary).lineLimit(1) }
                 }
-                if loading { ProgressView("Porównuję…") }
+                if loading { ProgressView { Text(scanned > 0 ? "Porównuję… (folderów: \(scanned))" : "Porównuję…") } }
                 else if let failure { Text(failure).foregroundStyle(.red).multilineTextAlignment(.center).padding() }
                 else if shown.isEmpty { Text(emptyText).foregroundStyle(.secondary).multilineTextAlignment(.center).padding() }
             }
             .frame(minHeight: 260)
 
             if let diff {
-                Text("Takie same: \(diff.identical) · różnice: \(diff.items.count)"
-                     + (diff.skipped > 0 ? " · pominięto \(diff.skipped) (dowiązania lub brak dostępu)" : "")
-                     + (diff.truncated ? " · wynik obcięty — zawęź foldery" : ""))
+                Text(tr("Takie same: \(diff.identical) · różnice: \(diff.items.count)")
+                     + (diff.skipped > 0 ? tr(" · pominięto \(diff.skipped) (dowiązania lub brak dostępu)") : "")
+                     + (diff.truncated ? tr(" · wynik obcięty — zawęź foldery") : ""))
                     .font(.caption).foregroundStyle(.secondary)
+                if withServer {
+                    Text("Porównanie nie czyta treści plików. Plik o tym samym rozmiarze uznaje za taki sam, chyba że wersja na tym Macu jest nowsza (nowsza data na serwerze: \(diff.serverLater), brak wiarygodnej daty: \(diff.sizeOnly)).")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             syncSection
             HStack {
@@ -96,8 +105,11 @@ struct CompareSheet: View {
         .frame(minWidth: 760, minHeight: 520)
         .onAppear {
             left = state.left.location; right = state.right.location
+            if left.isRemoteLocation { syncMode = .rightToLeft }   // z serwerem domyślnie wysyłamy zmiany z Maca
             load()
         }
+        .onDisappear { task?.cancel() }
+        .connectionPrompts(state, topLevel: false)
     }
 
     /// Synchronizacja całego porównania: plan do obejrzenia przed wykonaniem; nic nie jest kasowane (zastępowane → Kosz).
@@ -106,7 +118,7 @@ struct CompareSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Picker("Synchronizacja", selection: $syncMode) {
-                        ForEach(SyncMode.allCases) { Text($0.title).tag($0) }
+                        ForEach(withServer ? FolderSync.serverModes : SyncMode.allCases) { Text($0.title).tag($0) }
                     }
                     .frame(maxWidth: 360)
                     Spacer()
@@ -135,9 +147,11 @@ struct CompareSheet: View {
             }
             Button("Anuluj", role: .cancel) {}
         } message: {
-            if case .success(let p)? = plan { Text(summary(p) + "\n\nZastępowane wersje i usuwane w trybie lustra elementy trafią do Kosza. Konflikty bez jednoznacznej decyzji zostaną pominięte.") }
+            if case .success(let p)? = plan { Text(summary(p) + "\n\n" + (replacesOnServer(p) ? tr("Zmienione pliki zastąpią wersje na serwerze. Serwer nie ma Kosza — poprzednich wersji nie da się przywrócić.") + "\n" : "") + tr("Zastępowane wersje i usuwane w trybie lustra elementy trafią do Kosza. Konflikty bez jednoznacznej decyzji zostaną pominięte.")) }
         }
     }
+
+    private func replacesOnServer(_ p: SyncPlan) -> Bool { (right.isRemoteLocation && !p.toRight.isEmpty) || (left.isRemoteLocation && !p.toLeft.isEmpty) }
 
     private var canSync: Bool {
         guard !loading, case .success(let p)? = plan else { return false }
@@ -146,12 +160,12 @@ struct CompareSheet: View {
 
     private func summary(_ p: SyncPlan) -> String {
         var parts: [String] = []
-        if !p.toRight.isEmpty { parts.append("→ do prawego: \(p.toRight.count)") }
-        if !p.toLeft.isEmpty { parts.append("← do lewego: \(p.toLeft.count)") }
-        if !p.trashRight.isEmpty { parts.append("do Kosza po prawej: \(p.trashRight.count)") }
-        if !p.trashLeft.isEmpty { parts.append("do Kosza po lewej: \(p.trashLeft.count)") }
-        if !p.conflicts.isEmpty { parts.append("pominięte konflikty: \(p.conflicts.count)") }
-        return parts.isEmpty ? "Nic do zrobienia w tym trybie." : parts.joined(separator: " · ")
+        if !p.toRight.isEmpty { parts.append(tr("→ do prawego: \(p.toRight.count)")) }
+        if !p.toLeft.isEmpty { parts.append(tr("← do lewego: \(p.toLeft.count)")) }
+        if !p.trashRight.isEmpty { parts.append(tr("do Kosza po prawej: \(p.trashRight.count)")) }
+        if !p.trashLeft.isEmpty { parts.append(tr("do Kosza po lewej: \(p.trashLeft.count)")) }
+        if !p.conflicts.isEmpty { parts.append(tr("pominięte konflikty: \(p.conflicts.count)")) }
+        return parts.isEmpty ? tr("Nic do zrobienia w tym trybie.") : parts.joined(separator: " · ")
     }
 
     private func planList(_ p: SyncPlan) -> some View {
@@ -176,9 +190,9 @@ struct CompareSheet: View {
 
     /// „Takie same” tylko wtedy, gdy porównanie objęło wszystko; pominięte elementy oznaczają wynik niepełny.
     private var emptyText: String {
-        guard let diff, diff.items.isEmpty else { return "Brak pozycji w tym widoku." }
-        if diff.skipped > 0 || diff.truncated { return "Nie znaleziono różnic w tym, co udało się porównać — wynik jest niepełny (zob. uwagę poniżej)." }
-        return "Foldery są takie same."
+        guard let diff, diff.items.isEmpty else { return tr("Brak pozycji w tym widoku.") }
+        if diff.skipped > 0 || diff.truncated { return tr("Nie znaleziono różnic w tym, co udało się porównać — wynik jest niepełny (zob. uwagę poniżej).") }
+        return tr("Foldery są takie same.")
     }
 
     private func describe(_ size: Int64?, _ date: Date?) -> String {
@@ -189,18 +203,28 @@ struct CompareSheet: View {
     }
 
     private func load() {
-        loading = true; selection = []; failure = nil
+        task?.cancel()
+        loading = true; selection = []; failure = nil; scanned = 0
         let l = left, r = right
-        Task {
+        task = Task {
             do {
-                diff = try await FolderComparison.compare(left: l, right: r)
+                if let server = r.remoteLocation ?? l.remoteLocation {
+                    let provider = try await state.connections.provider(for: server.connectionID)
+                    diff = try await FolderComparison.compareWithServer(left: l, right: r, provider: provider, exclusions: state.prefs.exclusions) { n in
+                        Task { @MainActor in scanned = n }
+                    }
+                } else {
+                    diff = try await FolderComparison.compare(left: l, right: r)
+                }
             } catch is CancellationError {
                 diff = nil
             } catch {
                 diff = nil
-                failure = "Nie udało się porównać folderów: \(error.localizedDescription)"
+                if Task.isCancelled { return }
+                if let id = (r.remoteLocation ?? l.remoteLocation)?.connectionID { state.connections.noteFailure(id, error) }
+                failure = tr("Nie udało się porównać folderów: \(error.localizedDescription)")
             }
-            loading = false
+            if !Task.isCancelled { loading = false }
         }
     }
 

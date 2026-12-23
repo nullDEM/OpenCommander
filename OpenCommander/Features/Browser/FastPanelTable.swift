@@ -8,7 +8,7 @@ import OpenCommanderCore
 /// Zachowanie jak w `PanelTable`: te same kolumny (z wyborem widoczności w menu nagłówka), sortowanie przez `setSort`,
 /// zaznaczenie w `panel.selection`, to samo menu kontekstowe (`PanelContextMenu` przez `NSHostingMenu`), Quick Look,
 /// przeciąganie między panelami, upuszczanie plików z Findera, skróty Tab / Return / Spacja / ⌥C / ⌥V.
-/// Przeciąganie *do innych programów* jest wyłączone — tak jak dotąd.
+/// Przeciąganie *do innych programów* działa tylko dla elementów z serwera (obietnica pliku); lokalne — nie, tak jak dotąd.
 @available(macOS 15.0, *)
 struct FastPanelTable: View {
     let panel: PanelState
@@ -28,6 +28,8 @@ struct FastPanelTable: View {
             tags: panel.tags,
             sizeBars: state.showSizeBars,
             theme: theme,
+            typeColors: state.prefs.typeColors,
+            density: state.prefs.density,
             quickLookURL: $quickLookURL
         )
         .quickLookPreview($quickLookURL, in: (panel.isRemote || quickLookURL == nil) ? [] : panel.selectedEntries.map(\.url))
@@ -42,8 +44,9 @@ private struct NameCellRow: View {
     let entry: FileEntry
     let base: URL?
     var tags: [String] = []
+    var typeColors = false
     var body: some View {
-        NameCell(entry: entry, base: base, tags: tags).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 2)
+        NameCell(entry: entry, base: base, tags: tags, typeColors: typeColors).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 2)
     }
 }
 
@@ -62,6 +65,8 @@ private struct FileTableRepresentable: NSViewRepresentable {
     let tags: [FileEntry.ID: [String]]
     let sizeBars: Bool
     let theme: AppTheme
+    let typeColors: Bool
+    let density: ListDensity
     @Binding var quickLookURL: URL?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -78,7 +83,7 @@ private struct FileTableRepresentable: NSViewRepresentable {
         table.allowsColumnSelection = false // klik w nagłówek ma sortować, nie zaznaczać kolumny (i kasować zaznaczenia wierszy)
         table.allowsTypeSelect = true
         table.usesAutomaticRowHeights = false
-        table.rowHeight = 22
+        table.rowHeight = density.rowHeight
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         for spec in Coordinator.columns {
             let column = NSTableColumn(identifier: spec.id)
@@ -104,7 +109,7 @@ private struct FileTableRepresentable: NSViewRepresentable {
         table.registerForDraggedTypes([Coordinator.internalType, .fileURL])
         table.setDraggingSourceOperationMask([], forLocal: false)
         table.setDraggingSourceOperationMask([.copy, .move, .generic], forLocal: true)
-        table.setAccessibilityLabel(panel.side == .left ? "Lista plików, panel lewy" : "Lista plików, panel prawy")
+        table.setAccessibilityLabel(panel.side == .left ? tr("Lista plików, panel lewy") : tr("Lista plików, panel prawy"))
 
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -120,6 +125,10 @@ private struct FileTableRepresentable: NSViewRepresentable {
         let c = context.coordinator
         c.parent = self
         guard let table = c.table else { return }
+
+        table.setDraggingSourceOperationMask(panel.isRemote ? .copy : [], forLocal: false)
+        if table.rowHeight != density.rowHeight { table.rowHeight = density.rowHeight }
+        if typeColors != c.typeColors { c.typeColors = typeColors; c.refreshVisibleRows(names: true) }
 
         // Motyw i paski: kolory są w komórkach i wierszach, więc zmiana odświeża widoczne wiersze.
         if theme != c.theme || sizeBars != c.sizeBars {
@@ -191,10 +200,10 @@ private struct FileTableRepresentable: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
         struct ColumnSpec { let id: NSUserInterfaceItemIdentifier; let key: SortKey; let title: String; let min: CGFloat; let ideal: CGFloat; let max: CGFloat? }
         static let columns: [ColumnSpec] = [
-            ColumnSpec(id: .init("name"), key: .name, title: "Nazwa", min: 90, ideal: 170, max: nil),
-            ColumnSpec(id: .init("size"), key: .size, title: "Rozmiar", min: 50, ideal: 66, max: 120),
-            ColumnSpec(id: .init("kind"), key: .kind, title: "Rodzaj", min: 50, ideal: 90, max: nil),
-            ColumnSpec(id: .init("date"), key: .date, title: "Zmodyfikowano", min: 70, ideal: 110, max: nil),
+            ColumnSpec(id: .init("name"), key: .name, title: tr("Nazwa"), min: 90, ideal: 170, max: nil),
+            ColumnSpec(id: .init("size"), key: .size, title: tr("Rozmiar"), min: 50, ideal: 66, max: 120),
+            ColumnSpec(id: .init("kind"), key: .kind, title: tr("Rodzaj"), min: 50, ideal: 90, max: nil),
+            ColumnSpec(id: .init("date"), key: .date, title: tr("Zmodyfikowano"), min: 70, ideal: 110, max: nil),
         ]
         /// Przeciąganie wewnątrz aplikacji: adres elementu (także zdalny `ocremote://`).
         static let internalType = NSPasteboard.PasteboardType("org.opencommander.dragged-url")
@@ -209,6 +218,7 @@ private struct FileTableRepresentable: NSViewRepresentable {
         var indexByID: [FileEntry.ID: Int]?
         var appliedSelection: Set<FileEntry.ID>?
         var theme = AppTheme.system
+        var typeColors = false
         var sizeBars = true
         /// Skala pasków rozmiaru — liczona raz na zestaw danych, przy pierwszej rysowanej komórce.
         var sizeScale: SizeScale?
@@ -241,11 +251,11 @@ private struct FileTableRepresentable: NSViewRepresentable {
         }
 
         /// Przerysowuje widoczne wiersze bez utraty zaznaczenia i przewinięcia.
-        func refreshVisibleRows() {
+        func refreshVisibleRows(names: Bool = false) {
             guard let table else { return }
             table.backgroundColor = theme.cardColor
             table.enumerateAvailableRowViews { row, _ in (row as? ThemedRowView)?.selectionColor = self.theme.selectionColor }
-            let visible = table.rows(in: table.preparedContentRect), column = table.column(withIdentifier: .init("size"))
+            let visible = table.rows(in: table.preparedContentRect), column = table.column(withIdentifier: .init(names ? "name" : "size"))
             guard visible.length > 0, column >= 0 else { return }
             updating {
                 table.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<(visible.location + visible.length)),
@@ -276,7 +286,7 @@ private struct FileTableRepresentable: NSViewRepresentable {
             let entry = entries[row]
             switch tableColumn.identifier.rawValue {
             case "name":
-                let cell = NameCellRow(entry: entry, base: base, tags: tags[entry.id] ?? [])
+                let cell = NameCellRow(entry: entry, base: base, tags: tags[entry.id] ?? [], typeColors: typeColors)
                 if let view = tableView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? PassthroughHostingView<NameCellRow> {
                     view.rootView = cell
                     return view
@@ -383,7 +393,8 @@ private struct FileTableRepresentable: NSViewRepresentable {
         func contextMenu(row: Int) -> NSMenu {
             let ids = targetIDs(row: row)
             return NSHostingMenu(rootView: PanelContextMenu(panel: parent.panel, state: parent.state, ids: ids,
-                                                            quickLookURL: parent.$quickLookURL))
+                                                            quickLookURL: parent.$quickLookURL)
+                .environment(\.locale, AppLanguage.interfaceLocale))
         }
 
         // MARK: Menu nagłówka (widoczność kolumn)
@@ -411,6 +422,7 @@ private struct FileTableRepresentable: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
             guard row < entries.count else { return nil }
+            if entries[row].url.isRemoteLocation { return RemoteFilePromise(entry: entries[row], internalType: Self.internalType, state: parent.state) }
             let item = NSPasteboardItem()
             item.setString(entries[row].url.absoluteString, forType: Self.internalType)
             return item

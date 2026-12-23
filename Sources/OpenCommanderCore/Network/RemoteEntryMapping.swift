@@ -12,9 +12,9 @@ public extension RemoteEntry {
         let ext = (name as NSString).pathExtension
         let type: UTType? = isDir ? .folder : (ext.isEmpty ? nil : UTType(filenameExtension: ext))
         let label: String
-        if isLink { label = "Dowiązanie symboliczne" }
-        else if isDir { label = "Folder" }
-        else { label = type?.localizedDescription ?? (kind == .other ? "Plik specjalny" : "Dokument") }
+        if isLink { label = tr("Dowiązanie symboliczne") }
+        else if isDir { label = tr("Folder") }
+        else { label = type?.localizedDescription ?? (kind == .other ? tr("Plik specjalny") : tr("Dokument")) }
         return FileEntry(url: loc.url, name: name, isDirectory: isDir, isSymbolicLink: isLink, isPackage: false,
                          isHidden: name.hasPrefix("."), size: (isDir || isLink) ? nil : size,
                          modificationDate: modified, kind: label, contentType: type)

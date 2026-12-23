@@ -16,6 +16,13 @@ enum ActiveSheet: Identifiable {
     case archive(URL)
     case history
     case importKnownHosts
+    case importServers
+    case transferOptions
+    case serverBackups
+    case leftovers(URL)
+    case permissions([FileEntry])
+    case selectPattern
+    case checksums([URL])
 
     var id: String {
         switch self {
@@ -29,6 +36,13 @@ enum ActiveSheet: Identifiable {
         case .palette: return "palette"
         case .history: return "history"
         case .importKnownHosts: return "importKnownHosts"
+        case .importServers: return "importServers"
+        case .transferOptions: return "transferOptions"
+        case .serverBackups: return "serverBackups"
+        case .leftovers(let u): return "leftovers-\(u.absoluteString)"
+        case .permissions(let e): return "permissions-\(e.first?.id ?? "")"
+        case .selectPattern: return "selectPattern"
+        case .checksums(let u): return "checksums-\(u.first?.path ?? "")"
         case .diskUsage(let u): return "disk-\(u.path)"
         case .archive(let u): return "archive-\(u.path)"
         case .newFolder: return "newFolder"

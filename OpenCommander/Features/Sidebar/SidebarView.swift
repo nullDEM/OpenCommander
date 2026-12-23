@@ -51,19 +51,19 @@ struct SidebarView: View {
             }
         )) {
             if !state.favorites.isEmpty {
-                Section(header: SidebarHeader(title: "Ulubione")) {
+                Section(header: SidebarHeader(title: tr("Ulubione"))) {
                     ForEach(state.favorites, id: \.path) { url in
                         let exists = state.availableFavorites.contains(url.path)
                         Label(url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent, systemImage: "star.fill")
                             .foregroundStyle(exists ? .primary : .secondary)
                             .lineLimit(1).truncationMode(.middle)
                             .tag("fav:" + url.path)
-                            .help(exists ? url.path : "\(url.path) — folder niedostępny")
+                            .help(exists ? url.path : tr("\(url.path) — folder niedostępny"))
                     }
                 }
             }
             if !state.workspaces.isEmpty {
-                Section(header: SidebarHeader(title: "Przestrzenie")) {
+                Section(header: SidebarHeader(title: tr("Przestrzenie"))) {
                     ForEach(state.workspaces) { w in
                         Label(w.name, systemImage: "rectangle.split.2x1")
                             .lineLimit(1).tag("ws:" + w.id.uuidString)
@@ -71,7 +71,7 @@ struct SidebarView: View {
                     }
                 }
             }
-            Section(header: SidebarHeader(title: "Miejsca")) {
+            Section(header: SidebarHeader(title: tr("Miejsca"))) {
                 ForEach(places, id: \.2) { title, icon, url in
                     Label(title, systemImage: icon).tag("place:" + url.path).help(url.path)
                 }
@@ -95,7 +95,7 @@ struct SidebarView: View {
                 }
             } header: {
                 HStack {
-                    SidebarHeader(title: "Połączenia")
+                    SidebarHeader(title: tr("Połączenia"))
                     Spacer()
                     Button { state.sheet = .connections } label: { Image(systemName: "gearshape") }
                         .buttonStyle(.borderless).help("Menedżer połączeń").accessibilityLabel("Menedżer połączeń")
@@ -103,7 +103,7 @@ struct SidebarView: View {
                         .buttonStyle(.borderless).help("Nowe połączenie").accessibilityLabel("Nowe połączenie")
                 }
             }
-            Section(header: SidebarHeader(title: "Woluminy")) {
+            Section(header: SidebarHeader(title: tr("Woluminy"))) {
                 ForEach(state.volumes) { volume in
                     HStack(spacing: 4) {
                         Label {
@@ -125,11 +125,11 @@ struct SidebarView: View {
                         }
                     }
                     .tag("vol:" + volume.url.path)
-                    .help(volume.url.path + (state.volumeUsage[volume.id].map { "\nWolne: \(ProgressFormat.bytes($0.free)) z \(ProgressFormat.bytes($0.total))" } ?? ""))
+                    .help(volume.url.path + (state.volumeUsage[volume.id].map { tr("\nWolne: \(ProgressFormat.bytes($0.free)) z \(ProgressFormat.bytes($0.total))") } ?? ""))
                 }
             }
             if !state.recents.isEmpty {
-                Section(header: SidebarHeader(title: "Ostatnie")) {
+                Section(header: SidebarHeader(title: tr("Ostatnie"))) {
                     ForEach(state.recents.prefix(8), id: \.path) { url in
                         Label(url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent, systemImage: "clock")
                             .lineLimit(1).truncationMode(.middle)

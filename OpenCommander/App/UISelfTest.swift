@@ -13,6 +13,7 @@ enum UISelfTest {
 
     static func startIfRequested(_ state: AppState) {
         guard ProcessInfo.processInfo.environment["OC_UI_SELFTEST"] == "1", !started else { return }
+        print("· język: \(Bundle.main.preferredLocalizations) z \(Bundle.main.localizations), ustawienia \(UserDefaults.standard.stringArray(forKey: "AppleLanguages") ?? []), tr: \(tr("Anuluj")), argumenty: \(CommandLine.arguments.dropFirst())")
         started = true
         Task { @MainActor in
             await run(state)
@@ -174,8 +175,8 @@ enum UISelfTest {
         // Kolumny: widoczność z menu nagłówka
         if let menu = rt.headerView?.menu {
             menu.delegate?.menuNeedsUpdate?(menu)
-            check(menu.items.map(\.title) == ["Rozmiar", "Rodzaj", "Zmodyfikowano"], "menu nagłówka: przełączniki kolumn")
-            if let kind = menu.items.first(where: { $0.title == "Rodzaj" }), let action = kind.action {
+            check(menu.items.map(\.title) == [tr("Rozmiar"), tr("Rodzaj"), tr("Zmodyfikowano")], "menu nagłówka: przełączniki kolumn")
+            if let kind = menu.items.first(where: { $0.title == tr("Rodzaj") }), let action = kind.action {
                 NSApp.sendAction(action, to: kind.target, from: kind)
                 check(rt.tableColumn(withIdentifier: .init("kind"))?.isHidden == true, "ukrycie kolumny „Rodzaj”")
                 NSApp.sendAction(action, to: kind.target, from: kind)
@@ -190,7 +191,7 @@ enum UISelfTest {
             let menu = ft.menu(for: ev)
             menu?.update()
             let titles = menu?.items.map(\.title) ?? []
-            check(titles.contains("Otwórz") && titles.contains { $0.contains("drugiego panelu") }, "menu kontekstowe wiersza (\(titles.prefix(4).joined(separator: ", "))…)")
+            check(titles.contains(tr("Otwórz")) && titles.contains(tr("Kopiuj do drugiego panelu")), "menu kontekstowe wiersza (\(titles.prefix(4).joined(separator: ", "))…)")
         }
 
         // Płynność przewijania dużej listy z paskami rozmiaru i bez nich (układ i rysowanie jednej klatki).

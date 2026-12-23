@@ -7,14 +7,14 @@ public enum ServerColor: String, CaseIterable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .red: return "Czerwony"
-        case .orange: return "Pomarańczowy"
-        case .yellow: return "Żółty"
-        case .green: return "Zielony"
-        case .teal: return "Morski"
-        case .blue: return "Niebieski"
-        case .purple: return "Fioletowy"
-        case .pink: return "Różowy"
+        case .red: return tr("Czerwony")
+        case .orange: return tr("Pomarańczowy")
+        case .yellow: return tr("Żółty")
+        case .green: return tr("Zielony")
+        case .teal: return tr("Morski")
+        case .blue: return tr("Niebieski")
+        case .purple: return tr("Fioletowy")
+        case .pink: return tr("Różowy")
         }
     }
 

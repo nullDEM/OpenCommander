@@ -33,5 +33,6 @@ final class HookProvider: FileProvider, @unchecked Sendable {
     }
     func makeDirectory(_ p: RemotePath) async throws { try await base.makeDirectory(p) }
     func rename(_ a: RemotePath, to b: RemotePath) async throws { try await base.rename(a, to: b) }
+    func setPermissions(_ p: RemotePath, mode: Int) async throws { try await base.setPermissions(p, mode: mode) }
     func delete(_ p: RemotePath, isDirectory: Bool) async throws { try await base.delete(p, isDirectory: isDirectory) }
 }

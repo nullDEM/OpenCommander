@@ -9,13 +9,13 @@ struct OpenCommanderApp: App {
         Window("OpenCommander", id: "main") {
             RootView(state: state)
                 .frame(minWidth: 900, minHeight: 460) // pasek boczny 150 + 2 panele po 250 + panel informacji 220 = 870
-                .onAppear { delegate.state = state }
+                .onAppear { delegate.attach(state) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     state.persist()
                 }
         }
         .defaultSize(width: 1200, height: 720)
-        .commands { AppCommands(state: state) }
+        .commands { AppCommands(state: state, prefs: state.prefs) }
 
         Window("Skróty klawiszowe", id: "shortcuts") {
             ShortcutsView()

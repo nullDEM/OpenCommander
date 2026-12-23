@@ -114,6 +114,7 @@ private struct IconCell: View {
     let remote: Bool
     @State private var thumbnail: NSImage?
     @Environment(\.theme) private var theme
+    @Environment(\.typeColors) private var typeColors
 
     var body: some View {
         VStack(spacing: 4) {
@@ -128,7 +129,7 @@ private struct IconCell: View {
             .frame(width: 80, height: 72)
             HStack(spacing: 3) {
                 if !tags.isEmpty { TagDots(tags: tags) }
-                Text(entry.name).font(.caption).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+                Text(entry.name).modifier(TypeColoredName(entry: entry, enabled: typeColors && !selected)).font(.caption).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
             }
             Text((entry.size ?? folderSize).map { ProgressFormat.bytes($0) } ?? " ")
                 .font(.caption2).foregroundStyle(.secondary).monospacedDigit()

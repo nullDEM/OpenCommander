@@ -141,3 +141,14 @@ Checked automatically only against the in-process SFTP test server (UI self-test
 - [ ] Volumes show used space; below 10% free the bar is orange with "Mało miejsca", below 5% red.
 - [ ] Each connection has its color in the sidebar, panel header and tab; it can be changed in the connection form.
 - [ ] With System Settings → Accessibility → Reduce motion on, panels and bars appear without animation.
+
+## New features (December 2026)
+- [ ] Drag a file and a folder from a server to a Finder window: they are downloaded; cancelling leaves nothing behind.
+- [ ] Finder → right-click a folder → Services → *Otwórz w OpenCommanderze* (*Open in OpenCommander*); drop a folder on the Dock icon.
+- [ ] Shortcuts app: *Otwórz folder w OpenCommanderze* and *Wykonaj kopię serwera* are listed and work.
+- [ ] Notifications: macOS asks for permission once; with the app in the background a long operation, an error and a waiting question each notify.
+- [ ] View → Language → English, restart: menus, sheets, file kinds and dates are in English; back to Polish the same way.
+- [ ] Permissions on a real SFTP and FTP server; a server without `SITE CHMOD` gives a clear message.
+- [ ] Server backup twice on a real server: the second one downloads only changed files, the first stays unchanged.
+- [ ] Finish an interrupted folder download from a real server after turning Wi-Fi off and on.
+- [ ] Import from FileZilla and from `~/.ssh/config`: no password is imported; duplicates are marked.

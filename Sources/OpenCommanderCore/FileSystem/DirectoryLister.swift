@@ -39,7 +39,7 @@ public enum DirectoryLister {
             if !showHidden && raw.hidden { continue }
             let url = directory.appendingPathComponent(raw.name, isDirectory: raw.isDirectory)
             if let type = raw.contentType {
-                let kind = kindDescription(url, type: type) ?? (raw.isDirectory ? "Folder" : "Dokument")
+                let kind = kindDescription(url, type: type) ?? (raw.isDirectory ? tr("Folder") : tr("Dokument"))
                 result.append(FileEntry(
                     url: url, name: raw.name, isDirectory: raw.isDirectory, isSymbolicLink: false, isPackage: false,
                     isHidden: raw.hidden, size: raw.isDirectory ? nil : raw.size, modificationDate: raw.modificationDate,
@@ -100,7 +100,7 @@ public enum DirectoryLister {
             // Dowiązanie do programu/pakietu zachowuje się jak pakiet (otwiera się, nie wchodzi do środka).
             isPackage = (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isPackageKey]).isPackage) ?? false
         }
-        let kind = isLink ? "Dowiązanie symboliczne" : (kindDescription(source, type: v.contentType) ?? (isDir ? "Folder" : "Dokument"))
+        let kind = isLink ? tr("Dowiązanie symboliczne") : (kindDescription(source, type: v.contentType) ?? (isDir ? tr("Folder") : tr("Dokument")))
         let size: Int64? = (isDir || isLink) ? nil : v.fileSize.map(Int64.init)
         return FileEntry(
             url: url, name: name, isDirectory: isDir, isSymbolicLink: isLink, isPackage: isPackage,

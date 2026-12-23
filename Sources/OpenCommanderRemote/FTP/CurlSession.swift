@@ -46,7 +46,7 @@ final class CurlHandle {
 
     init() throws {
         _ = Self.globalInit
-        guard let h = curl_easy_init() else { throw NetworkError.other("nie udało się zainicjować libcurl") }
+        guard let h = curl_easy_init() else { throw NetworkError.other(tr("nie udało się zainicjować libcurl")) }
         self.h = h
     }
 

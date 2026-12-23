@@ -47,6 +47,9 @@ public final class ConnectionManager {
     /// Pytanie o zaufanie do nieznanego klucza hosta. `false` = odrzucono.
     @ObservationIgnored public var hostKeyPrompt: (@MainActor @Sendable (HostKeyInfo) async -> Bool)?
 
+    /// Profil wskazuje teraz inny serwer albo konto (sesja jest już zamknięta): widoki muszą porzucić starą listę plików.
+    @ObservationIgnored public var onEndpointChanged: ((UUID) -> Void)?
+
     public init(profileStore: ProfileStore = ProfileStore(), secrets: any SecretStore = KeychainSecretStore(),
                 trustedHostsStore: TrustedHostsStore = TrustedHostsStore(url: TrustedHostsStore.defaultURL())) {
         self.profileStore = profileStore
@@ -60,12 +63,20 @@ public final class ConnectionManager {
 
     // MARK: - Profile (CRUD)
 
-    /// Zapisuje profil i (opcjonalnie) sekrety do Keychain. Puste pole = bez zmiany; `nil` hasła przy `rememberPassword == false` = tylko na sesję.
+    /// Zapisuje profil i (opcjonalnie) sekrety do Keychain. Puste pole = bez zmiany; `rememberPassword == false` = sekret tylko na sesję
+    /// (także ten zapisany wcześniej: znika z Keychain). Zmiana adresu, użytkownika lub logowania kończy otwartą sesję —
+    /// inaczej kolejne operacje trafiałyby na poprzedni serwer.
     @discardableResult
     public func save(_ profile: ConnectionProfile, password: String? = nil, passphrase: String? = nil,
                      rememberPassword: Bool = true) throws -> ConnectionProfile {
         if let problem = profile.validationError() { throw NetworkError.invalidProfile(problem) }
         var p = profile
+        let moved = self.profile(p.id).map { !$0.sameEndpoint(as: p) } ?? false
+        if moved { forgetSessionSecrets(p.id) }   // hasło podane do poprzedniego serwera nie może trafić do nowego
+        if !rememberPassword {
+            if password?.isEmpty != false, let ref = p.passwordRef { sessionRefs[p.id] = try moveToSession(ref, of: p.id); p.passwordRef = nil }
+            if passphrase?.isEmpty != false, let ref = p.passphraseRef { sessionPassphraseRefs[p.id] = try moveToSession(ref, of: p.id); p.passphraseRef = nil }
+        }
         if let password, !password.isEmpty {
             if rememberPassword {
                 let ref = p.passwordRef ?? SecretRef(); try secrets.setSecret(password, for: ref); p.passwordRef = ref
@@ -84,7 +95,31 @@ public final class ConnectionManager {
         }
         if let idx = profiles.firstIndex(where: { $0.id == p.id }) { profiles[idx] = p } else { profiles.append(p) }
         profileStore.save(profiles)
+        if moved { dropSession(p.id) }
         return p
+    }
+
+    /// Przenosi sekret z Keychain do pamięci sesji. Z Keychain znika, o ile nie używa go inny profil; błąd usuwania przerywa zapis.
+    private func moveToSession(_ ref: SecretRef, of id: UUID) throws -> SecretRef? {
+        let value = try? secrets.secret(for: ref)
+        if !profiles.contains(where: { $0.id != id && $0.secretRefs.contains(ref) }) { try secrets.deleteSecret(for: ref) }
+        guard let value else { return nil }
+        let session = SecretRef(); try sessionSecrets.setSecret(value, for: session)
+        return session
+    }
+
+    private func forgetSessionSecrets(_ id: UUID) {
+        if let ref = sessionRefs[id] { try? sessionSecrets.deleteSecret(for: ref) }
+        if let ref = sessionPassphraseRefs[id] { try? sessionSecrets.deleteSecret(for: ref) }
+    }
+
+    private func dropSession(_ id: UUID) {
+        connecting[id]?.cancel()
+        connecting[id] = nil
+        attempts[id] = nil
+        if let p = providers.removeValue(forKey: id) { Task { await p.disconnect() } }
+        states[id] = .disconnected
+        onEndpointChanged?(id)
     }
 
     /// Usuwa profil. Sekrety usuwane są tylko na prośbę i tylko te, których nie używa inny profil.
@@ -116,7 +151,7 @@ public final class ConnectionManager {
     @discardableResult
     public func connect(_ id: UUID) async throws -> any FileProvider {
         if let t = connecting[id] { return try await t.value }
-        guard let profile = profile(id) else { throw NetworkError.invalidProfile("profil nie istnieje.") }
+        guard let profile = profile(id) else { throw NetworkError.invalidProfile(tr("profil nie istnieje.")) }
         if let problem = profile.validationError() { throw NetworkError.invalidProfile(problem) }
         states[id] = .connecting
         let task = Task { @MainActor [weak self] () throws -> any FileProvider in
@@ -147,7 +182,15 @@ public final class ConnectionManager {
             states[id] = .connected
             return provider
         } catch {
-            if attempts[id] == attempt { states[id] = .failed(message(error, profile: profile)) }
+            if attempts[id] == attempt {
+                states[id] = .failed(message(error, profile: profile))
+                // Odrzucone hasło podane na sesję: następna próba ma o nie zapytać, a nie wysyłać je w kółko.
+                switch error as? NetworkError {
+                case .authenticationFailed: forgetSessionSecrets(id)
+                case .invalidProfile where profile.auth == .privateKey: forgetSessionSecrets(id)   // złe hasło do klucza
+                default: break
+                }
+            }
             throw error
         }
     }
@@ -156,7 +199,7 @@ public final class ConnectionManager {
     /// Używa zapisanych lub podanych w tej sesji sekretów; klucz hosta przechodzi zwykłą weryfikację.
     /// Wołający odpowiada za `disconnect()` po zakończeniu.
     public func makeWorkerProvider(for id: UUID) async throws -> any FileProvider {
-        guard let profile = profile(id) else { throw NetworkError.invalidProfile("profil nie istnieje.") }
+        guard let profile = profile(id) else { throw NetworkError.invalidProfile(tr("profil nie istnieje.")) }
         let creds = try await resolveCredentials(profile)
         let provider = try makeProvider(profile, creds)
         do { try await provider.connect() } catch { await provider.disconnect(); throw error }
@@ -169,8 +212,7 @@ public final class ConnectionManager {
         attempts[id] = nil
         if let p = providers.removeValue(forKey: id) { await p.disconnect() }
         // Hasła „tylko na sesję” znikają przy świadomym rozłączeniu.
-        if let ref = sessionRefs[id] { try? sessionSecrets.deleteSecret(for: ref) }
-        if let ref = sessionPassphraseRefs[id] { try? sessionSecrets.deleteSecret(for: ref) }
+        forgetSessionSecrets(id)
         states[id] = .disconnected
     }
 
@@ -198,7 +240,7 @@ public final class ConnectionManager {
             try await provider.connect()
             let start = (try? await provider.initialPath()) ?? .root
             let count = try await provider.list(start).count
-            return .success("Połączono. Katalog „\(start.string)”: \(count) elementów.")
+            return .success(tr("Połączono. Katalog „\(start.string)”: \(count) elementów."))
         } catch {
             return .failure(Self.networkError(error, secrets: [password, passphrase].compactMap { $0 }))
         }
@@ -227,7 +269,7 @@ public final class ConnectionManager {
     // MARK: - Wewnętrzne
 
     private func makeProvider(_ profile: ConnectionProfile, _ creds: ConnectionCredentials) throws -> any FileProvider {
-        guard let factory = providerFactory else { throw NetworkError.unsupported("protokół \(profile.proto.rawValue) (moduł protokołów nie jest załadowany)") }
+        guard let factory = providerFactory else { throw NetworkError.unsupported(tr("protokół \(profile.proto.rawValue) (moduł protokołów nie jest załadowany)")) }
         let prompt = hostKeyPrompt
         let verifier = HostKeyVerifier(store: trustedHostsStore) { info in
             guard let prompt else { return false }

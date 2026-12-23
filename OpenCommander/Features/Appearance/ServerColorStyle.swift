@@ -24,7 +24,7 @@ struct ServerColorPicker: View {
     var body: some View {
         LabeledContent("Kolor") {
             HStack(spacing: 7) {
-                Text(profile.color.title + (colorName == nil ? " (automatyczny)" : "")).foregroundStyle(.secondary)
+                Text(profile.color.title + (colorName == nil ? tr(" (automatyczny)") : "")).foregroundStyle(.secondary)
                 ForEach(ServerColor.allCases) { c in
                     Button { colorName = c.rawValue } label: {
                         Circle().fill(c.style).frame(width: 15, height: 15)

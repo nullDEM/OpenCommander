@@ -33,13 +33,15 @@ Dwa panele, tabela, sortowanie, zaznaczanie, nawigacja, okruszki, ukryte, otwier
 - [ ] ręczne przejście interfejsu na prawdziwym serwerze (lista w [MANUAL_TESTS.md](MANUAL_TESTS.md))
 - [x] wznawianie przerwanych transferów pojedynczych plików na żądanie (weryfikacja rozmiaru, daty i 64 KiB zakładki), równoległe transfery w folderach (1–4), otwieranie plików zdalnych (kopia robocza, wysłanie z powrotem tylko po potwierdzeniu)
 - [x] klucze ECDSA oraz PEM / PKCS#8 w SFTP, import `known_hosts`
-- [ ] obserwator zmian folderów zdalnych; wznawianie całych folderów; klucze hosta RSA w SFTP (wymaga innej biblioteki SSH)
+- [x] porównanie z serwerem, kopie serwera, dokańczanie pobierania folderów, lista pomijanych, limit prędkości, uprawnienia, resztki, import z FileZilli / ssh_config, przeciąganie do Findera, dwa tory operacji
+- [ ] obserwator zmian folderów zdalnych; klucze hosta RSA w SFTP (wymaga innej biblioteki SSH)
 
 ## Wygląd
 - [x] wygląd (automatyczny, jasny, ciemny) i kolory akcentu macOS w menu Motyw oraz Liquid Glass na macOS 26+ (do wyłączenia), paski rozmiaru, krótkie animacje (z poszanowaniem „Ogranicz ruch”), wykres prędkości, postęp w Docku, zajętość woluminów, kolory serwerów
-- [ ] kolory typów plików, gęstość listy, własny kolor akcentu, galeria, ekran startowy
+- [x] kolory typów plików, gęstość listy
+- [ ] własny kolor akcentu, galeria, ekran startowy
 
 ## Później
 - (historia operacji, synchronizacja folderów, archiwa, paleta poleceń, mapa zajętości, wstrzymywanie, „Odłóż z powrotem” i tagi — zrobione)
 - rozważenie App Sandbox + security-scoped bookmarks (dystrybucja MAS)
-- lokalizacje (en)
+- (angielski interfejs, cofanie, sumy kontrolne, zaznaczanie według wzorca, powiadomienia, Usługi i Skróty — zrobione)

@@ -41,6 +41,6 @@ struct TrustedHostsSheet: View {
     private func remove(_ e: TrustedHosts.Entry) {
         var h = state.connections.trustedHostsStore.load()
         h.remove(id: e.id)
-        do { try state.connections.trustedHostsStore.save(h); hosts = h } catch { self.error = "Nie udało się zapisać listy: \(error.localizedDescription)" }
+        do { try state.connections.trustedHostsStore.save(h); hosts = h } catch { self.error = tr("Nie udało się zapisać listy: \(error.localizedDescription)") }
     }
 }

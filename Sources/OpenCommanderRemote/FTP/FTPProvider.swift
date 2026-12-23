@@ -29,6 +29,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
     private var mlsd: Bool?                         // nil = jeszcze nie sprawdzono
     private var cache: [String: (at: Date, entries: [String: RemoteEntry])] = [:]
     private var activeToken: CancelToken?
+    private var chmodRejected = false               // serwer nie zna `SITE CHMOD`
     private let cacheTTL: TimeInterval = 2
     private var connected = false
 
@@ -37,14 +38,15 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
         c.reliableMetadata = lock.withLock { mlsd } != false   // po przejściu na LIST metadane są tylko heurystyczne
         c.resume = true
         c.resumeUpload = true
+        c.setPermissions = !lock.withLock { chmodRejected }
         return c
     }
 
     /// `trustedCA` (tylko testy/zaawansowane): plik z certyfikatem CA, który *zastępuje* zaufane korzenie dla tego połączenia
     /// (zawęża zaufanie, nie wyłącza weryfikacji).
     init(profile: ConnectionProfile, context: ProviderContext, trustedCA: URL?) throws {
-        guard profile.proto == .ftp || profile.proto == .ftps else { throw NetworkError.invalidProfile("to nie jest profil FTP.") }
-        if profile.proto == .ftp && !profile.allowInsecure { throw NetworkError.insecureConnectionRefused("zwykłe FTP wymaga jawnej zgody w profilu.") }
+        guard profile.proto == .ftp || profile.proto == .ftps else { throw NetworkError.invalidProfile(tr("to nie jest profil FTP.")) }
+        if profile.proto == .ftp && !profile.allowInsecure { throw NetworkError.insecureConnectionRefused(tr("zwykłe FTP wymaga jawnej zgody w profilu.")) }
         self.profile = profile; self.context = context; self.trustedCA = trustedCA
     }
 
@@ -249,7 +251,9 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
                 op.onProgress = progress
                 var written: Int64 = 0
                 op.sink = { buf in
-                    do { try autoreleasepool { try handleOut.write(contentsOf: Data(buf)) }; written += Int64(buf.count); return true } catch { return false }
+                    do { try autoreleasepool { try handleOut.write(contentsOf: Data(buf)) }; written += Int64(buf.count) } catch { return false }
+                    TransferLimiter.shared.block(buf.count) { token.isCancelled }
+                    return true
                 }
                 let rc = h.perform(op) { c in baseConfig(c); c.str(CURLOPT_URL, fileURL) }
                 try check(rc, op)
@@ -272,7 +276,9 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
                 op.onProgress = { progress(offset + $0) }
                 var written: Int64 = 0
                 op.sink = { buf in
-                    do { try autoreleasepool { try handleOut.write(contentsOf: Data(buf)) }; written += Int64(buf.count); return true } catch { return false }
+                    do { try autoreleasepool { try handleOut.write(contentsOf: Data(buf)) }; written += Int64(buf.count) } catch { return false }
+                    TransferLimiter.shared.block(buf.count) { token.isCancelled }
+                    return true
                 }
                 let rc = h.perform(op) { c in baseConfig(c); c.str(CURLOPT_URL, fileURL); c.off(CURLOPT_RESUME_FROM_LARGE, offset) }
                 try check(rc, op)
@@ -310,7 +316,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
             try await run { [self] h, token in
                 let op = CurlOperation(token: token)
                 op.onProgress = { progress(offset + $0) }
-                let reader = FileChunkSource(input)
+                let reader = FileChunkSource(input) { token.isCancelled }
                 op.source = reader.fill
                 let rc = h.perform(op) { c in
                     baseConfig(c); c.str(CURLOPT_URL, fileURL)
@@ -336,7 +342,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
             try await run { [self] h, token in
                 let op = CurlOperation(token: token)
                 op.onProgress = progress
-                let reader = FileChunkSource(input)
+                let reader = FileChunkSource(input) { token.isCancelled }
                 op.source = reader.fill
                 let rc = h.perform(op) { c in
                     baseConfig(c); c.str(CURLOPT_URL, fileURL)
@@ -365,6 +371,16 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
         lock.withLock { cache.removeAll() }
     }
 
+    public func setPermissions(_ path: RemotePath, mode: Int) async throws {
+        try ensureConnected()
+        let octal = FilePermissions(mode: mode).octal
+        do { try await quote(["SITE CHMOD \(octal) \(try commandPath(path))"], path: path.string) }
+        catch NetworkError.other(let text) where ["(500)", "(501)", "(502)", "(504)"].contains(where: text.contains) {
+            lock.withLock { chmodRejected = true }
+            throw NetworkError.unsupported(tr("zmiana uprawnień (SITE CHMOD)"))
+        }
+    }
+
     public func makeDirectory(_ path: RemotePath) async throws {
         try ensureConnected()
         if try await stat(path, fresh: true) != nil { throw NetworkError.conflict(path.string) }
@@ -384,7 +400,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
     public func delete(_ path: RemotePath, isDirectory: Bool) async throws {
         try ensureConnected()
         guard try await stat(path, fresh: true) != nil else { throw NetworkError.notFound(path.string) }
-        if isDirectory, !(try await list(path)).isEmpty { throw NetworkError.conflict("katalog „\(path.string)” nie jest pusty") }
+        if isDirectory, !(try await list(path)).isEmpty { throw NetworkError.conflict(tr("katalog „\(path.string)” nie jest pusty")) }
         try await quote(["\(isDirectory ? "RMD" : "DELE") \(try commandPath(path))"], path: path.string)
     }
 
@@ -395,29 +411,29 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
         if rc == 0 { return }
         let code = op.lastReply?.code ?? 0
         if code == 425 || code == 426 {
-            throw NetworkError.connectionFailed("serwer nie pozwolił otworzyć kanału danych (\(code)). Zwykle winna jest zapora, tryb pasywny lub wymóg wznowienia sesji TLS po stronie serwera.")
+            throw NetworkError.connectionFailed(tr("serwer nie pozwolił otworzyć kanału danych (\(code)). Zwykle winna jest zapora, tryb pasywny lub wymóg wznowienia sesji TLS po stronie serwera."))
         }
         switch rc {
         case 6: throw NetworkError.dnsFailure(host: profile.host)                                            // COULDNT_RESOLVE_HOST
         case 5: throw NetworkError.dnsFailure(host: profile.host)                                            // COULDNT_RESOLVE_PROXY
-        case 7: throw NetworkError.connectionFailed("nie można nawiązać połączenia (serwer nie nasłuchuje lub adres jest niedostępny).")
+        case 7: throw NetworkError.connectionFailed(tr("nie można nawiązać połączenia (serwer nie nasłuchuje lub adres jest niedostępny)."))
         case 28: throw NetworkError.timeout                                                                  // OPERATION_TIMEDOUT
         case 10, 67: throw NetworkError.authenticationFailed                                                 // USER_PASSWORD_INCORRECT, LOGIN_DENIED
         case 9: throw Self.looksLikeMissing(op) ? NetworkError.notFound("zasób") : NetworkError.permissionDenied("zasób")   // REMOTE_ACCESS_DENIED (np. nieudane CWD)
         case 78: throw NetworkError.notFound("zasób")                                                        // REMOTE_FILE_NOT_FOUND
         case 3: throw NetworkError.invalidPath("adres")                                                      // URL_MALFORMAT
         case 42: throw NetworkError.cancelled                                                                // ABORTED_BY_CALLBACK
-        case 64: throw NetworkError.insecureConnectionRefused("serwer nie obsługuje TLS — nie przełączam na połączenie bez szyfrowania.")  // USE_SSL_FAILED
+        case 64: throw NetworkError.insecureConnectionRefused(tr("serwer nie obsługuje TLS — nie przełączam na połączenie bez szyfrowania."))  // USE_SSL_FAILED
         case 35, 51, 58, 59, 60, 66, 77, 83, 90, 91:                                                         // błędy TLS / certyfikatu
             throw NetworkError.tlsCertificateInvalid(Self.tlsReason(rc))
         case 18, 52, 55, 56: throw NetworkError.connectionLost                                               // PARTIAL_FILE, GOT_NOTHING, SEND_ERROR, RECV_ERROR
         case 23: throw NetworkError.noSpace                                                                  // WRITE_ERROR
-        case 8, 13, 14, 15, 17: throw NetworkError.invalidResponse("nieoczekiwana odpowiedź serwera FTP (kod libcurl \(rc)).")
-        case 25: throw code == 552 || code == 452 ? NetworkError.noSpace : (code == 550 || code == 553 ? NetworkError.permissionDenied("zasób") : NetworkError.other("serwer odrzucił zapis (\(code)).")) // UPLOAD_FAILED
-        case 19: throw code == 550 ? (Self.looksLikeMissing(op) ? NetworkError.notFound("zasób") : NetworkError.permissionDenied("zasób")) : NetworkError.other("serwer nie wykonał polecenia (\(code)).")   // RETR_FILE
+        case 8, 13, 14, 15, 17: throw NetworkError.invalidResponse(tr("nieoczekiwana odpowiedź serwera FTP (kod libcurl \(rc))."))
+        case 25: throw code == 552 || code == 452 ? NetworkError.noSpace : (code == 550 || code == 553 ? NetworkError.permissionDenied("zasób") : NetworkError.other(tr("serwer odrzucił zapis (\(code))."))) // UPLOAD_FAILED
+        case 19: throw code == 550 ? (Self.looksLikeMissing(op) ? NetworkError.notFound("zasób") : NetworkError.permissionDenied("zasób")) : NetworkError.other(tr("serwer nie wykonał polecenia (\(code))."))   // RETR_FILE
         case 21:                                                                                             // QUOTE_ERROR
-            throw code == 550 ? NetworkError.permissionDenied("zasób") : (code == 553 ? NetworkError.conflict("zasób") : NetworkError.other("serwer odrzucił polecenie (\(code))."))
-        default: throw NetworkError.connectionFailed(Redactor.redact("błąd libcurl \(rc): \(op.errorText)", secrets: context.credentials.allSecrets))
+            throw code == 550 ? NetworkError.permissionDenied("zasób") : (code == 553 ? NetworkError.conflict("zasób") : NetworkError.other(tr("serwer odrzucił polecenie (\(code)).")))
+        default: throw NetworkError.connectionFailed(Redactor.redact(tr("błąd libcurl \(rc): \(op.errorText)"), secrets: context.credentials.allSecrets))
         }
     }
 
@@ -429,9 +445,9 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
 
     private static func tlsReason(_ rc: Int) -> String {
         switch rc {
-        case 60, 51: return "certyfikat serwera nie jest zaufany, wygasł albo nie pasuje do nazwy hosta."
-        case 35: return "nie udało się ustanowić połączenia TLS."
-        default: return "błąd weryfikacji TLS."
+        case 60, 51: return tr("certyfikat serwera nie jest zaufany, wygasł albo nie pasuje do nazwy hosta.")
+        case 35: return tr("nie udało się ustanowić połączenia TLS.")
+        default: return tr("błąd weryfikacji TLS.")
         }
     }
 
@@ -453,13 +469,15 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
 final class FileChunkSource {
     private let input: FileHandle
     private(set) var failure: Error?
-    init(_ input: FileHandle) { self.input = input }
+    private let isCancelled: () -> Bool
+    init(_ input: FileHandle, isCancelled: @escaping () -> Bool = { false }) { self.input = input; self.isCancelled = isCancelled }
 
     func fill(_ buffer: UnsafeMutableRawBufferPointer) -> Int {
         autoreleasepool {
             do {
                 guard let data = try input.read(upToCount: buffer.count), !data.isEmpty else { return 0 }
                 data.copyBytes(to: buffer)
+                TransferLimiter.shared.block(data.count, isCancelled: isCancelled)
                 return data.count
             } catch { failure = error; return Int(CURL_READFUNC_ABORT) }
         }

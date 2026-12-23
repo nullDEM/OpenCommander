@@ -57,9 +57,9 @@ struct PanelFilterBar: View {
 
     private var resultsText: String {
         if panel.isRecursiveSearch {
-            "\(panel.visibleEntries.count)\(panel.searchTruncated ? "+" : "") wyników"
+            tr("\(panel.visibleEntries.count)\(panel.searchTruncated ? "+" : "") wyników")
         } else {
-            "\(panel.visibleEntries.count) z \(panel.entries.count)"
+            tr("\(panel.visibleEntries.count) z \(panel.entries.count)")
         }
     }
 

@@ -25,10 +25,10 @@ public final class WebDAVProvider: FileProvider, @unchecked Sendable {
     }
 
     public init(profile: ConnectionProfile, context: ProviderContext) throws {
-        guard let u = profile.webDAVURL, let r = DAVHrefResolver(baseURL: u) else { throw NetworkError.invalidProfile("nieprawidłowy adres WebDAV.") }
+        guard let u = profile.webDAVURL, let r = DAVHrefResolver(baseURL: u) else { throw NetworkError.invalidProfile(tr("nieprawidłowy adres WebDAV.")) }
         let scheme = u.scheme?.lowercased()
         if scheme != "https" && !(scheme == "http" && profile.allowInsecure) {
-            throw NetworkError.insecureConnectionRefused("WebDAV przez HTTP wymaga jawnej zgody w profilu.")
+            throw NetworkError.insecureConnectionRefused(tr("WebDAV przez HTTP wymaga jawnej zgody w profilu."))
         }
         self.profile = profile; self.context = context; self.base = u; self.resolver = r
     }
@@ -51,7 +51,7 @@ public final class WebDAVProvider: FileProvider, @unchecked Sendable {
         var s = "/" + parts.joined(separator: "/")
         if directory && !s.hasSuffix("/") { s += "/" }
         c.percentEncodedPath = s
-        guard let url = c.url else { throw NetworkError.invalidProfile("nieprawidłowy adres WebDAV.") }
+        guard let url = c.url else { throw NetworkError.invalidProfile(tr("nieprawidłowy adres WebDAV.")) }
         return url
     }
 
@@ -152,11 +152,11 @@ public final class WebDAVProvider: FileProvider, @unchecked Sendable {
     /// Serwer, który zignorował `Range` (200), oddałby cały plik od początku — to nie jest wznowienie.
     static func checkPartial(_ r: DAVHTTPResult, start: Int64, path: String) throws {
         guard r.status == 206 else {
-            if r.status == 200 || r.status == 416 { throw NetworkError.unsupported("wznawianie (serwer nie obsługuje zakresów)") }
-            throw NetworkError.invalidResponse("HTTP \(r.status) dla „\(path)”")
+            if r.status == 200 || r.status == 416 { throw NetworkError.unsupported(tr("wznawianie (serwer nie obsługuje zakresów)")) }
+            throw NetworkError.invalidResponse(tr("HTTP \(r.status) dla „\(path)”"))
         }
         guard let cr = r.headers["content-range"], cr.lowercased().hasPrefix("bytes \(start)-") else {
-            throw NetworkError.invalidResponse("serwer zwrócił inny zakres niż żądany")
+            throw NetworkError.invalidResponse(tr("serwer zwrócił inny zakres niż żądany"))
         }
     }
 
@@ -192,10 +192,10 @@ public final class WebDAVProvider: FileProvider, @unchecked Sendable {
 
     /// Usuwa plik albo PUSTY katalog (DELETE na kolekcji kasuje rekurencyjnie, więc najpierw sprawdzamy, czy jest pusta).
     public func delete(_ path: RemotePath, isDirectory: Bool) async throws {
-        if isDirectory, !(try await list(path)).isEmpty { throw NetworkError.conflict("katalog „\(path.string)” nie jest pusty") }
+        if isDirectory, !(try await list(path)).isEmpty { throw NetworkError.conflict(tr("katalog „\(path.string)” nie jest pusty")) }
         if !isDirectory, let existing = try await stat(path), existing.isDirectory {
             // DELETE na kolekcji kasuje ją razem z zawartością — wołający liczył na plik, więc odmawiamy (FTP i SFTP też by odmówiły).
-            throw NetworkError.conflict("„\(path.string)” jest folderem, a nie plikiem")
+            throw NetworkError.conflict(tr("„\(path.string)” jest folderem, a nie plikiem"))
         }
         do {
             let r = try await http().send("DELETE", url(for: path, directory: isDirectory))
@@ -221,13 +221,13 @@ public final class WebDAVProvider: FileProvider, @unchecked Sendable {
         case 401: throw NetworkError.authenticationFailed
         case 403: throw NetworkError.permissionDenied(path)
         case 404, 410: throw NetworkError.notFound(path)
-        case 405, 501: throw NetworkError.unsupported("metoda niedozwolona lub nieobsługiwana przez serwer (HTTP \(r.status))")
+        case 405, 501: throw NetworkError.unsupported(tr("metoda niedozwolona lub nieobsługiwana przez serwer (HTTP \(r.status))"))
         case 409, 412: throw NetworkError.conflict(path)
-        case 423: throw NetworkError.permissionDenied("\(path) (zasób zablokowany)")
+        case 423: throw NetworkError.permissionDenied(tr("\(path) (zasób zablokowany)"))
         case 413, 507: throw NetworkError.noSpace
-        case 300...399: throw NetworkError.invalidResponse("nieoczekiwane przekierowanie (HTTP \(r.status))")
-        case 500...599: throw NetworkError.connectionFailed("serwer zgłosił błąd (HTTP \(r.status))")
-        default: throw NetworkError.invalidResponse("nieoczekiwany kod odpowiedzi HTTP \(r.status)")
+        case 300...399: throw NetworkError.invalidResponse(tr("nieoczekiwane przekierowanie (HTTP \(r.status))"))
+        case 500...599: throw NetworkError.connectionFailed(tr("serwer zgłosił błąd (HTTP \(r.status))"))
+        default: throw NetworkError.invalidResponse(tr("nieoczekiwany kod odpowiedzi HTTP \(r.status)"))
         }
     }
 

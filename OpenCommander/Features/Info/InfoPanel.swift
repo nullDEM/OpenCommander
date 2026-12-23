@@ -37,10 +37,10 @@ struct InfoPanel: View {
 
     private var folderInfo: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header(icon: NSWorkspace.shared.icon(for: .folder), title: folderTitle, subtitle: "Bieżący folder")
-            row("Elementy", Polish.items(panel.entries.count))
-            if panel.isFiltering { row("Po filtrze", "\(panel.visibleEntries.count)") }
-            if let free = panel.freeSpace { row("Wolne miejsce", ProgressFormat.bytes(free)) }
+            header(icon: NSWorkspace.shared.icon(for: .folder), title: folderTitle, subtitle: tr("Bieżący folder"))
+            row(tr("Elementy"), Polish.items(panel.entries.count))
+            if panel.isFiltering { row(tr("Po filtrze"), "\(panel.visibleEntries.count)") }
+            if let free = panel.freeSpace { row(tr("Wolne miejsce"), ProgressFormat.bytes(free)) }
             pathRow(panel.location.remoteLocation?.path.string ?? panel.location.path)
             Text("Zaznacz element, aby zobaczyć szczegóły.").font(.caption).foregroundStyle(.secondary)
         }
@@ -48,7 +48,7 @@ struct InfoPanel: View {
 
     private var folderTitle: String {
         if let r = panel.location.remoteLocation {
-            let server = state.serverName(of: panel.location) ?? "Serwer"
+            let server = state.serverName(of: panel.location) ?? tr("Serwer")
             return r.path.lastComponent ?? server
         }
         return panel.location.lastPathComponent.isEmpty ? "/" : panel.location.lastPathComponent
@@ -63,27 +63,28 @@ struct InfoPanel: View {
                    title: e.name, subtitle: e.kind)
             if !remote && !e.isDirectory {
                 ThumbnailView(url: e.url, maxSize: 240)
-                if let px = info?.pixelSize { row("Wymiary", "\(px.0) × \(px.1) px") }
+                if let px = info?.pixelSize { row(tr("Wymiary"), "\(px.0) × \(px.1) px") }
             }
             if let tags = panel.tags[e.id], !tags.isEmpty {
                 HStack { Text("Tagi").foregroundStyle(.secondary); Spacer(); TagDots(tags: tags); Text(tags.joined(separator: ", ")) }.font(.callout)
             }
             if e.isSymbolicLink {
-                row("Dowiązanie do", remote ? "—" : (info.map { $0.linkTarget ?? "nieczytelne" } ?? "…"))
+                row(tr("Dowiązanie do"), remote ? "—" : (info.map { $0.linkTarget ?? tr("nieczytelne") } ?? "…"))
             }
             if let size = e.size {
-                row("Rozmiar", "\(ProgressFormat.bytes(size)) (\(size.formatted()) B)")
+                row(tr("Rozmiar"), "\(ProgressFormat.bytes(size)) (\(size.formatted()) B)")
             } else if let size = panel.folderSizes[e.id], measured == nil {
-                row("Rozmiar", "\(ProgressFormat.bytes(size)) (\(size.formatted()) B)")
+                row(tr("Rozmiar"), "\(ProgressFormat.bytes(size)) (\(size.formatted()) B)")
             } else if e.isDirectory && !e.isSymbolicLink && !remote {
                 sizeSection
             } else {
-                row("Rozmiar", "—")
+                row(tr("Rozmiar"), "—")
             }
-            if let c = info?.created { row("Utworzono", c.formatted(date: .abbreviated, time: .shortened)) }
-            if let m = e.modificationDate { row("Zmodyfikowano", m.formatted(date: .abbreviated, time: .shortened)) }
-            if let perm = info?.permissions { row("Uprawnienia", String(perm, radix: 8)) }
-            if e.isHidden { row("Ukryty", "tak") }
+            if let c = info?.created { row(tr("Utworzono"), c.formatted(date: .abbreviated, time: .shortened)) }
+            if let m = e.modificationDate { row(tr("Zmodyfikowano"), m.formatted(date: .abbreviated, time: .shortened)) }
+            if let perm = info?.permissions { row(tr("Uprawnienia"), String(perm, radix: 8)) }
+            if !e.isSymbolicLink { Button("Zmień uprawnienia…") { state.sheet = .permissions([e]) }.buttonStyle(.link).disabled(state.isBusyWithDialog) }
+            if e.isHidden { row(tr("Ukryty"), tr("tak")) }
             pathRow(e.url.remoteLocation?.path.string ?? e.url.path)
             if !remote {
                 Button("Pokaż w Finderze") { NSWorkspace.shared.activateFileViewerSelecting([e.url]) }.buttonStyle(.link)
@@ -94,10 +95,10 @@ struct InfoPanel: View {
     private var multiInfo: some View {
         let folders = selected.filter { $0.isDirectory && !$0.isSymbolicLink }
         return VStack(alignment: .leading, spacing: 10) {
-            header(icon: NSWorkspace.shared.icon(for: .data), title: "Zaznaczono \(Polish.items(selected.count))", subtitle: nil)
-            row(folders.allSatisfy({ panel.folderSizes[$0.id] != nil }) ? "Suma rozmiarów" : "Suma rozmiarów plików", ProgressFormat.bytes(panel.knownSelectedSize))
+            header(icon: NSWorkspace.shared.icon(for: .data), title: tr("Zaznaczono \(Polish.items(selected.count))"), subtitle: nil)
+            row(folders.allSatisfy({ panel.folderSizes[$0.id] != nil }) ? tr("Suma rozmiarów") : tr("Suma rozmiarów plików"), ProgressFormat.bytes(panel.knownSelectedSize))
             if !folders.isEmpty && !folders.allSatisfy({ panel.folderSizes[$0.id] != nil }) {
-                row("Foldery", "\(folders.count) — rozmiar nieobliczony")
+                row(tr("Foldery"), tr("\(folders.count) — rozmiar nieobliczony"))
                 if !panel.isRemote { sizeSection }
             }
         }
@@ -107,8 +108,8 @@ struct InfoPanel: View {
     private var sizeSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let m = measured {
-                row("Rozmiar", ProgressFormat.bytes(m.bytes))
-                row("Zawartość", "\(m.files) plików, \(m.folders) folderów")
+                row(tr("Rozmiar"), ProgressFormat.bytes(m.bytes))
+                row(tr("Zawartość"), tr("\(m.files) plików, \(m.folders) folderów"))
                 if m.unreadable > 0 {
                     Label("Wynik niepełny: \(m.unreadable) elementów nieczytelnych (brak uprawnień).", systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
@@ -117,7 +118,7 @@ struct InfoPanel: View {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Liczenie…").foregroundStyle(.secondary)
-                    Button("Anuluj") { measureTask?.cancel() }.buttonStyle(.link)
+                    Button("Anuluj") { resetMeasurement() }.buttonStyle(.link)
                 }
             } else {
                 HStack { Text("Rozmiar").foregroundStyle(.secondary); Spacer()
@@ -175,9 +176,11 @@ struct InfoPanel: View {
                     let r = try await FolderSizer.measure(url)
                     total.bytes += r.bytes; total.files += r.files; total.folders += r.folders; total.unreadable += r.unreadable
                 }
+                // Zaznaczenie mogło się zmienić, zanim wynik tu dotarł: rozmiar poprzedniego folderu nie może się pokazać przy nowym.
+                try Task.checkCancellation()
                 measured = total
             } catch { /* anulowano albo zmieniło się zaznaczenie */ }
-            measuring = false
+            if !Task.isCancelled { measuring = false }   // po anulowaniu stan ustawił już `resetMeasurement`
         }
     }
 

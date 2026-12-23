@@ -26,26 +26,26 @@ public enum NetworkError: Error, Equatable, Sendable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .dnsFailure(let h): return "Nie udało się znaleźć serwera „\(h)” (błąd DNS)."
-        case .timeout: return "Przekroczono czas oczekiwania na serwer."
-        case .connectionFailed(let r): return "Nie udało się połączyć z serwerem: \(r)"
-        case .connectionLost: return "Połączenie z serwerem zostało przerwane."
-        case .authenticationFailed: return "Uwierzytelnianie nie powiodło się (nieprawidłowy użytkownik, hasło lub klucz)."
-        case .hostKeyUnknown(let i): return "Nieznany klucz serwera \(i.host):\(i.port) (\(i.keyType), \(i.fingerprint)). Wymagana jest decyzja użytkownika."
+        case .dnsFailure(let h): return tr("Nie udało się znaleźć serwera „\(h)” (błąd DNS).")
+        case .timeout: return tr("Przekroczono czas oczekiwania na serwer.")
+        case .connectionFailed(let r): return tr("Nie udało się połączyć z serwerem: \(r)")
+        case .connectionLost: return tr("Połączenie z serwerem zostało przerwane.")
+        case .authenticationFailed: return tr("Uwierzytelnianie nie powiodło się (nieprawidłowy użytkownik, hasło lub klucz).")
+        case .hostKeyUnknown(let i): return tr("Nieznany klucz serwera \(i.host):\(i.port) (\(i.keyType), \(i.fingerprint)). Wymagana jest decyzja użytkownika.")
         case .hostKeyChanged(let expected, let actual):
-            return "UWAGA: klucz serwera \(actual.host):\(actual.port) zmienił się! Zaufany odcisk: \(expected), obecny: \(actual.fingerprint). Połączenie zablokowane — może to być atak typu man-in-the-middle."
-        case .hostKeyRejected: return "Klucz serwera nie został zaakceptowany — połączenie przerwane."
-        case .tlsCertificateInvalid(let r): return "Certyfikat serwera jest nieprawidłowy lub niezaufany: \(r)"
-        case .insecureConnectionRefused(let r): return "Odmowa nieszyfrowanego połączenia: \(r)"
-        case .permissionDenied(let p): return "Brak uprawnień do „\(p)” na serwerze."
-        case .noSpace: return "Brak miejsca na dysku (lokalnym lub na serwerze)."
-        case .notFound(let p): return "„\(p)” nie istnieje na serwerze."
-        case .conflict(let p): return "Konflikt: „\(p)” już istnieje lub operacja koliduje z istniejącym zasobem."
-        case .unsupported(let op): return "Serwer nie obsługuje operacji: \(op)."
-        case .invalidPath(let p): return "Niedozwolona nazwa lub ścieżka: „\(p)”."
-        case .invalidProfile(let r): return "Nieprawidłowy profil połączenia: \(r)"
-        case .invalidResponse(let r): return "Nieoczekiwana odpowiedź serwera: \(r)"
-        case .cancelled: return "Operacja została anulowana."
+            return tr("UWAGA: klucz serwera \(actual.host):\(actual.port) zmienił się! Zaufany odcisk: \(expected), obecny: \(actual.fingerprint). Połączenie zablokowane — może to być atak typu man-in-the-middle.")
+        case .hostKeyRejected: return tr("Klucz serwera nie został zaakceptowany — połączenie przerwane.")
+        case .tlsCertificateInvalid(let r): return tr("Certyfikat serwera jest nieprawidłowy lub niezaufany: \(r)")
+        case .insecureConnectionRefused(let r): return tr("Odmowa nieszyfrowanego połączenia: \(r)")
+        case .permissionDenied(let p): return tr("Brak uprawnień do „\(p)” na serwerze.")
+        case .noSpace: return tr("Brak miejsca na dysku (lokalnym lub na serwerze).")
+        case .notFound(let p): return tr("„\(p)” nie istnieje na serwerze.")
+        case .conflict(let p): return tr("Konflikt: „\(p)” już istnieje lub operacja koliduje z istniejącym zasobem.")
+        case .unsupported(let op): return tr("Serwer nie obsługuje operacji: \(op).")
+        case .invalidPath(let p): return tr("Niedozwolona nazwa lub ścieżka: „\(p)”.")
+        case .invalidProfile(let r): return tr("Nieprawidłowy profil połączenia: \(r)")
+        case .invalidResponse(let r): return tr("Nieoczekiwana odpowiedź serwera: \(r)")
+        case .cancelled: return tr("Operacja została anulowana.")
         case .other(let r): return r
         }
     }
@@ -84,7 +84,7 @@ public enum Redactor {
         // nagłówki Authorization / Proxy-Authorization / Cookie / tokeny
         out = out.replacingOccurrences(of: #"(?i)((?:proxy-)?authorization|cookie|set-cookie|x-auth-token)\s*[:=]\s*[^\r\n]*"#, with: "$1: \(mask)", options: .regularExpression)
         // PEM / OpenSSH — zawartość klucza prywatnego
-        out = out.replacingOccurrences(of: #"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"#, with: "[klucz prywatny usunięty]", options: .regularExpression)
+        out = out.replacingOccurrences(of: #"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"#, with: tr("[klucz prywatny usunięty]"), options: .regularExpression)
         // password=…, passwd=…, token=…
         out = out.replacingOccurrences(of: #"(?i)\b(pass(?:word|wd|phrase)?|token|secret)=[^\s&]+"#, with: "$1=\(mask)", options: .regularExpression)
         return out

@@ -7,8 +7,8 @@ public enum ConnectionProtocol: String, Codable, CaseIterable, Sendable, Identif
     public var title: String {
         switch self {
         case .sftp: return "SFTP (SSH)"
-        case .ftp: return "FTP (bez szyfrowania)"
-        case .ftps: return "FTPS (FTP przez TLS)"
+        case .ftp: return tr("FTP (bez szyfrowania)")
+        case .ftps: return tr("FTPS (FTP przez TLS)")
         case .webdav: return "WebDAV"
         }
     }
@@ -28,9 +28,9 @@ public enum AuthMode: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .password: return "Hasło"
-        case .privateKey: return "Klucz prywatny"
-        case .anonymous: return "Anonimowo"
+        case .password: return tr("Hasło")
+        case .privateKey: return tr("Klucz prywatny")
+        case .anonymous: return tr("Anonimowo")
         }
     }
 }
@@ -106,41 +106,41 @@ public struct ConnectionProfile: Codable, Identifiable, Equatable, Sendable {
 
     /// Zwraca pierwszy znaleziony problem albo `nil`, gdy profil jest poprawny.
     public func validationError() -> String? {
-        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "nazwa nie może być pusta." }
-        if !(1...600).contains(connectTimeoutSeconds) { return "limit czasu musi mieścić się w zakresie 1–600 s." }
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return tr("nazwa nie może być pusta.") }
+        if !(1...600).contains(connectTimeoutSeconds) { return tr("limit czasu musi mieścić się w zakresie 1–600 s.") }
 
         switch proto {
         case .webdav:
             guard let s = baseURL?.trimmingCharacters(in: .whitespaces), !s.isEmpty,
                   let u = URL(string: s), let scheme = u.scheme?.lowercased(), let h = u.host, !h.isEmpty else {
-                return "podaj pełny adres WebDAV (https://serwer/ścieżka)."
+                return tr("podaj pełny adres WebDAV (https://serwer/ścieżka).")
             }
-            if u.user != nil || u.password != nil { return "adres nie może zawierać nazwy użytkownika ani hasła — wpisz je w osobnych polach." }
+            if u.user != nil || u.password != nil { return tr("adres nie może zawierać nazwy użytkownika ani hasła — wpisz je w osobnych polach.") }
             if scheme == "http" {
-                if !allowInsecure { return "WebDAV przez HTTP jest nieszyfrowany — wymaga jawnej zgody (pole „Zezwalam na połączenie bez szyfrowania”)." }
+                if !allowInsecure { return tr("WebDAV przez HTTP jest nieszyfrowany — wymaga jawnej zgody (pole „Zezwalam na połączenie bez szyfrowania”).") }
             } else if scheme != "https" {
-                return "obsługiwane adresy WebDAV: https:// (oraz http:// z jawną zgodą)."
+                return tr("obsługiwane adresy WebDAV: https:// (oraz http:// z jawną zgodą).")
             }
-            if let p = u.port, !(1...65535).contains(p) { return "port w adresie jest nieprawidłowy." }
+            if let p = u.port, !(1...65535).contains(p) { return tr("port w adresie jest nieprawidłowy.") }
             if auth == .password && username.trimmingCharacters(in: .whitespaces).isEmpty {
-                return "podaj nazwę użytkownika albo wybierz logowanie anonimowe."
+                return tr("podaj nazwę użytkownika albo wybierz logowanie anonimowe.")
             }
         case .sftp, .ftp, .ftps:
             let h = host.trimmingCharacters(in: .whitespaces)
-            if h.isEmpty { return "podaj adres serwera." }
-            if h.contains(where: { $0.isWhitespace || "/@\\?#".contains($0) }) { return "adres serwera zawiera niedozwolone znaki." }
-            if !(1...65535).contains(port) { return "port musi mieścić się w zakresie 1–65535." }
-            if proto == .ftp && !allowInsecure { return "FTP przesyła dane i hasło bez szyfrowania — wymaga jawnej zgody. Jeśli serwer wspiera szyfrowanie, wybierz FTPS lub SFTP." }
-            if proto == .sftp && auth == .anonymous { return "SFTP nie obsługuje logowania anonimowego." }
-            if proto != .sftp && auth == .privateKey { return "logowanie kluczem jest dostępne tylko w SFTP." }
+            if h.isEmpty { return tr("podaj adres serwera.") }
+            if h.contains(where: { $0.isWhitespace || "/@\\?#".contains($0) }) { return tr("adres serwera zawiera niedozwolone znaki.") }
+            if !(1...65535).contains(port) { return tr("port musi mieścić się w zakresie 1–65535.") }
+            if proto == .ftp && !allowInsecure { return tr("FTP przesyła dane i hasło bez szyfrowania — wymaga jawnej zgody. Jeśli serwer wspiera szyfrowanie, wybierz FTPS lub SFTP.") }
+            if proto == .sftp && auth == .anonymous { return tr("SFTP nie obsługuje logowania anonimowego.") }
+            if proto != .sftp && auth == .privateKey { return tr("logowanie kluczem jest dostępne tylko w SFTP.") }
         }
         if proto != .webdav || auth != .anonymous {
             if auth != .anonymous && username.trimmingCharacters(in: .whitespaces).isEmpty && proto != .webdav {
-                return "podaj nazwę użytkownika."
+                return tr("podaj nazwę użytkownika.")
             }
         }
         if auth == .privateKey && (keyFilePath ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
-            return "wybierz plik klucza prywatnego."
+            return tr("wybierz plik klucza prywatnego.")
         }
         return nil
     }
@@ -159,6 +159,13 @@ public struct ConnectionProfile: Codable, Identifiable, Equatable, Sendable {
         case .webdav: return baseURL ?? ""
         default: return "\(host):\(port)"
         }
+    }
+
+    /// Czy oba profile łączą się z tym samym miejscem w ten sam sposób (nazwa, kolor, katalog początkowy i limit czasu nie grają roli).
+    public func sameEndpoint(as other: ConnectionProfile) -> Bool {
+        proto == other.proto && auth == other.auth && username == other.username && allowInsecure == other.allowInsecure
+            && (proto == .webdav ? baseURL == other.baseURL : host == other.host && port == other.port)
+            && (proto != .ftps || ftpsMode == other.ftpsMode) && (auth != .privateKey || keyFilePath == other.keyFilePath)
     }
 
     public var secretRefs: [SecretRef] { [passwordRef, passphraseRef].compactMap { $0 } }

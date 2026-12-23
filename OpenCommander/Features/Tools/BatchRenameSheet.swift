@@ -117,7 +117,7 @@ struct BatchRenameSheet: View {
             let outcome = await state.applyBatchRename(items)
             working = false
             if outcome.failures.isEmpty { dismiss() }
-            else { report = "Zmieniono \(outcome.renamed). Błędy:\n" + outcome.failures.joined(separator: "\n") }
+            else { report = tr("Zmieniono \(outcome.renamed). Błędy:\n") + outcome.failures.joined(separator: "\n") }
         }
     }
 }

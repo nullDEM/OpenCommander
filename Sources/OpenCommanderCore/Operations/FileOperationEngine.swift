@@ -131,7 +131,7 @@ public struct FileOperationEngine: Sendable {
         if op.involvesRemote || op.kind == .delete {
             guard let remote else {
                 return OperationReport(results: op.sources.map {
-                    ItemResult(source: $0, outcome: .failed(.other(name: $0.lastPathComponent, reason: "obsługa serwerów zdalnych nie jest dostępna.")))
+                    ItemResult(source: $0, outcome: .failed(.other(name: $0.lastPathComponent, reason: tr("obsługa serwerów zdalnych nie jest dostępna."))))
                 })
             }
             return await remote.run(op, conflictHandler: resolveConflict, progress: progress)
@@ -157,7 +157,7 @@ public struct FileOperationEngine: Sendable {
             case .trash:
                 outcome = await trash(source)
             case .delete:
-                outcome = .failed(.other(name: source.lastPathComponent, reason: "usuwanie trwałe jest dostępne tylko na serwerach zdalnych."))
+                outcome = .failed(.other(name: source.lastPathComponent, reason: tr("usuwanie trwałe jest dostępne tylko na serwerach zdalnych.")))
             case .copy, .move:
                 if let dest = op.destination {
                     outcome = await transfer(source, kind: op.kind, into: dest, handler: resolveConflict,
@@ -239,7 +239,7 @@ public struct FileOperationEngine: Sendable {
         let srcReal = (srcParentReal as NSString).appendingPathComponent(name)
 
         if isRealDirectory && Self.isInside(destReal, of: srcReal) { return .failed(.copyIntoItself(name)) }
-        if kind == .move && Self.samePath(srcParentReal, destReal) { return .skipped("element jest już w tym folderze") }
+        if kind == .move && Self.samePath(srcParentReal, destReal) { return .skipped(tr("element jest już w tym folderze")) }
 
         var finalTarget = destDir.appendingPathComponent(name)
         var replacing = false
@@ -254,7 +254,7 @@ public struct FileOperationEngine: Sendable {
             }
             switch resolution {
             case .skip:
-                return .skipped("konflikt nazw — pominięto")
+                return .skipped(tr("konflikt nazw — pominięto"))
             case .keepBoth:
                 finalTarget = Self.uniqueURL(for: finalTarget, like: source)
             case .replace:
@@ -272,12 +272,26 @@ public struct FileOperationEngine: Sendable {
         // Zapis w dzienniku przed pierwszą zmianą na dysku — umożliwia sprzątanie/odzysk po awarii.
         journal?.register(.init(tmp: tmp.path, kind: renameBased ? .movedSource : .copy,
                                 original: renameBased ? source.path : nil))
-        defer { journal?.unregister(tmpPath: tmp.path) }
+        // Wpis zostaje w dzienniku, gdy przenoszonego elementu nie udało się nigdzie odłożyć: następny start spróbuje ponownie.
+        var stranded = false
+        defer { if !stranded { journal?.unregister(tmpPath: tmp.path) } }
 
-        // Rollback dotyczy wyłącznie naszego pliku tymczasowego.
-        func rollback() {
-            if renameBased { try? SafeRename.move(tmp, to: source) } else { try? fm.removeItem(at: tmp) }
+        // Rollback dotyczy wyłącznie naszego pliku tymczasowego. Zwraca dopisek do błędu, gdy przenoszony element
+        // nie wrócił na swoje miejsce — bez niego zostałby po cichu pod ukrytą nazwą.
+        func rollback() -> String {
+            guard renameBased else { try? fm.removeItem(at: tmp); return "" }
+            guard let place = Self.putBack(tmp, to: source, otherwiseIn: destDir) else {
+                stranded = true
+                return " " + tr("Nie udało się odłożyć „\(name)” na miejsce — jest teraz ukryty jako „\(tmp.path)”.")
+            }
+            return place == source ? "" : " " + tr("Dawne miejsce „\(name)” jest zajęte, więc element jest teraz tutaj: „\(place.path)”.")
         }
+        func withNote(_ error: OperationError, _ note: String) -> OperationError {
+            note.isEmpty ? error : .other(name: name, reason: error.localizedDescription + note)
+        }
+
+        // Przed kopiowaniem zapamiętujemy, co jest w źródle: tylko to wolno potem usunąć.
+        let snapshot = kind == .move && !renameBased ? SourceSnapshot.capture(source) : nil
 
         do {
             if renameBased {
@@ -295,25 +309,28 @@ public struct FileOperationEngine: Sendable {
 
         if replacing {
             do { try await trasher.trash(finalTarget) } catch {
-                rollback()
-                return .failed(OperationError.trash(error, name: finalTarget.lastPathComponent))
+                return .failed(withNote(OperationError.trash(error, name: finalTarget.lastPathComponent), rollback()))
             }
         }
 
         do {
             try SafeRename.move(tmp, to: finalTarget)
         } catch {
-            rollback()
-            let base = OperationError.map(error, item: name)
+            let base = withNote(OperationError.map(error, item: name), rollback())
             if replacing {
                 // Zastępowany element jest już w Koszu — rollback go stamtąd nie wyjmuje, więc mówimy to wprost.
-                return .failed(.other(name: name, reason: "\(base.localizedDescription) Poprzedni element „\(finalTarget.lastPathComponent)” został już przeniesiony do Kosza — możesz go stamtąd przywrócić."))
+                return .failed(.other(name: name, reason: tr("\(base.localizedDescription) Poprzedni element „\(finalTarget.lastPathComponent)” został już przeniesiony do Kosza — możesz go stamtąd przywrócić.")))
             }
             return .failed(base)
         }
 
         if kind == .move && !renameBased {
-            do { try fm.removeItem(at: source) } catch {
+            do {
+                guard let snapshot, snapshot.isUnchanged(at: source) else { throw SourceSnapshot.Changed() }
+                try snapshot.removeOriginal(at: source)
+            } catch let partial as SourceSnapshot.Partial {
+                return .failed(.sourcePartlyRemoved(name: name, reason: partial.reason))
+            } catch {
                 return .failed(.sourceNotRemoved(name: name, reason: (error as NSError).localizedDescription))
             }
         }
@@ -321,6 +338,16 @@ public struct FileOperationEngine: Sendable {
     }
 
     // MARK: - Pomocnicze
+
+    /// Odkłada element spod nazwy tymczasowej: na dawne miejsce, a gdy jest zajęte lub niedostępne — pod wolną, widoczną
+    /// nazwą obok albo w `fallback`. Nic nie nadpisuje. `nil`: element został pod nazwą tymczasową.
+    static func putBack(_ tmp: URL, to original: URL, otherwiseIn fallback: URL) -> URL? {
+        let other = fallback.appendingPathComponent(original.lastPathComponent)
+        for place in [original, uniqueURL(for: original, like: tmp), exists(other) ? uniqueURL(for: other, like: tmp) : other] {
+            if (try? SafeRename.move(tmp, to: place)) != nil { return place }
+        }
+        return nil
+    }
 
     static func exists(_ url: URL) -> Bool {
         (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
@@ -354,7 +381,7 @@ public struct FileOperationEngine: Sendable {
         let base = ext.isEmpty ? target.lastPathComponent : target.deletingPathExtension().lastPathComponent
         var n = 1
         while true {
-            let suffix = n == 1 ? " kopia" : " kopia \(n)"
+            let suffix = n == 1 ? tr(" kopia") : tr(" kopia \(n)")
             let name = base + suffix + (ext.isEmpty ? "" : ".\(ext)")
             let candidate = dir.appendingPathComponent(name)
             if !exists(candidate) { return candidate }

@@ -34,6 +34,7 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
         c.reliableMetadata = true
         c.resume = true
         c.resumeUpload = true
+        c.setPermissions = true
         return c
     }
 
@@ -114,15 +115,15 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
         let user = profile.username
         switch profile.auth {
         case .anonymous:
-            throw NetworkError.invalidProfile("SFTP nie obsługuje logowania anonimowego.")
+            throw NetworkError.invalidProfile(tr("SFTP nie obsługuje logowania anonimowego."))
         case .password:
             guard let pw = context.credentials.password else { throw NetworkError.authenticationFailed }
             return .passwordBased(username: user, password: pw)
         case .privateKey:
-            guard let path = profile.keyFilePath else { throw NetworkError.invalidProfile("brak ścieżki klucza.") }
+            guard let path = profile.keyFilePath else { throw NetworkError.invalidProfile(tr("brak ścieżki klucza.")) }
             let text: String
             do { text = try String(contentsOfFile: (path as NSString).expandingTildeInPath, encoding: .utf8) }
-            catch { throw NetworkError.other("Nie można odczytać pliku klucza „\((path as NSString).lastPathComponent)” (sprawdź ścieżkę i uprawnienia).") }
+            catch { throw NetworkError.other(tr("Nie można odczytać pliku klucza „\((path as NSString).lastPathComponent)” (sprawdź ścieżkę i uprawnienia).")) }
             let passphrase = context.credentials.passphrase.map { Data($0.utf8) }
             if let ec = try ECDSAKeyLoader.load(text, passphrase: context.credentials.passphrase) {
                 switch ec {
@@ -138,15 +139,15 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
                 case .rsa:
                     return .rsa(username: user, privateKey: try Insecure.RSA.PrivateKey(sshRsa: text, decryptionKey: passphrase))
                 default:
-                    throw NetworkError.unsupported("ten typ klucza prywatnego (obsługiwane: Ed25519, RSA i ECDSA)")
+                    throw NetworkError.unsupported(tr("ten typ klucza prywatnego (obsługiwane: Ed25519, RSA i ECDSA)"))
                 }
             } catch let e as SSHKeyDetectionError {
                 switch e {
                 case .passphraseRequired, .encryptedPrivateKey:
-                    throw NetworkError.invalidProfile("klucz prywatny jest zaszyfrowany — wpisz jego hasło (passphrase) w edycji połączenia.")
+                    throw NetworkError.invalidProfile(tr("klucz prywatny jest zaszyfrowany — wpisz jego hasło (passphrase) w edycji połączenia."))
                 case .incorrectPassphrase:
-                    throw NetworkError.invalidProfile("nieprawidłowe hasło (passphrase) do klucza prywatnego.")
-                default: throw NetworkError.invalidProfile("nie można odczytać klucza prywatnego (\(e.localizedDescription)).")
+                    throw NetworkError.invalidProfile(tr("nieprawidłowe hasło (passphrase) do klucza prywatnego."))
+                default: throw NetworkError.invalidProfile(tr("nie można odczytać klucza prywatnego (\(e.localizedDescription))."))
                 }
             }
         }
@@ -211,6 +212,7 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
                     try out.write(contentsOf: Data(buffer: buf))
                     offset += UInt64(buf.readableBytes)
                     progress(Int64(offset))
+                    try await TransferLimiter.shared.wait(buf.readableBytes)
                 }
             } catch {
                 try? await call { try await file.close() }
@@ -241,6 +243,7 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
                     try out.write(contentsOf: Data(buffer: buf))
                     at += UInt64(buf.readableBytes)
                     progress(Int64(at))
+                    try await TransferLimiter.shared.wait(buf.readableBytes)
                 }
             } catch {
                 try? await call { try await file.close() }
@@ -294,6 +297,7 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
                     try await call { try await file.write(buf, at: pos) }
                     at += UInt64(chunk.count)
                     progress(Int64(at))
+                    try await TransferLimiter.shared.wait(chunk.count)
                 }
             } catch {
                 try? await call { try await file.close() }
@@ -325,6 +329,7 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
                     try await call { try await file.write(buf, at: at) }
                     offset += UInt64(chunk.count)
                     progress(Int64(offset))
+                    try await TransferLimiter.shared.wait(chunk.count)
                 }
             } catch {
                 try? await call { try await file.close() }
@@ -336,6 +341,19 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
             invalidate(path.parent)
             throw mapped(error, path: path.string)
         }
+    }
+
+    public func setPermissions(_ path: RemotePath, mode: Int) async throws {
+        let c = try client()
+        do {
+            // Bity specjalne (setuid, setgid, sticky) zostają takie, jakie są.
+            let special = (try await call { try await c.getAttributes(at: path.string) }.permissions ?? 0) & 0o7000
+            var wanted = SFTPFileAttributes()
+            wanted.permissions = special | UInt32(mode & 0o777)
+            let attributes = wanted
+            try await call { try await c.setAttributes(at: path.string, to: attributes) }
+            invalidate(path.parent)
+        } catch { throw mapped(error, path: path.string) }
     }
 
     public func makeDirectory(_ path: RemotePath) async throws {
@@ -397,10 +415,10 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
                 switch status.errorCode {
                 case .noSuchFile: return .notFound(p)
                 case .permissionDenied: return .permissionDenied(p)
-                case .unsupportedOperation: return .unsupported("operacja SFTP")
+                case .unsupportedOperation: return .unsupported(tr("operacja SFTP"))
                 case .connectionLost, .noConnection: return .connectionLost
-                case .failure: return failureMeansConflict ? .conflict(p) : .other(Redactor.redact("serwer zgłosił błąd: \(status.message)", secrets: secrets))
-                default: return .other(Redactor.redact("serwer zgłosił błąd: \(status.message)", secrets: secrets))
+                case .failure: return failureMeansConflict ? .conflict(p) : .other(Redactor.redact(tr("serwer zgłosił błąd: \(status.message)"), secrets: secrets))
+                default: return .other(Redactor.redact(tr("serwer zgłosił błąd: \(status.message)"), secrets: secrets))
                 }
             case .connectionClosed: return .connectionLost
             case .missingResponse: return .timeout
@@ -423,7 +441,7 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
         if lower.contains("authentication") && (lower.contains("fail") || lower.contains("denied") || lower.contains("option")) { return .authenticationFailed }
         if lower.contains("dns") || lower.contains("nodename") || lower.contains("getaddrinfo") || lower.contains("unknown host") { return .dnsFailure(host: host) }
         if lower.contains("timeout") || lower.contains("timed out") { return .timeout }
-        if lower.contains("connection refused") || lower.contains("errno: 61") { return .connectionFailed("połączenie odrzucone (serwer nie nasłuchuje na tym porcie).") }
+        if lower.contains("connection refused") || lower.contains("errno: 61") { return .connectionFailed(tr("połączenie odrzucone (serwer nie nasłuchuje na tym porcie).")) }
         if lower.contains("connectionclosed") || lower.contains("alreadyclosed") || lower.contains("ioonclosedchannel") || lower.contains("eof") { return .connectionLost }
         return .connectionFailed(Redactor.redact(text, secrets: secrets))
     }

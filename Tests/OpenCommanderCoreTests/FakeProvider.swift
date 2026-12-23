@@ -47,6 +47,14 @@ final class FakeProvider: FileProvider, @unchecked Sendable {
         progress(Int64(data.count))
     }
 
+    private(set) var modes: [String: Int] = [:]
+    func setPermissions(_ path: RemotePath, mode: Int) async throws {
+        try lock.withLock {
+            guard tree[path.string] != nil else { throw NetworkError.notFound(path.string) }
+            modes[path.string] = mode
+        }
+    }
+
     func read(_ path: RemotePath, offset: Int64, length: Int) async throws -> Data {
         try lock.withLock {
             log.append("read \(path) \(offset)+\(length)")
@@ -102,7 +110,7 @@ final class FakeProvider: FileProvider, @unchecked Sendable {
             return tree.compactMap { (k, v) -> RemoteEntry? in
                 guard k != "/", k.hasPrefix(prefix) else { return nil }
                 let rest = String(k.dropFirst(prefix.count)); guard !rest.contains("/") else { return nil }
-                return Self.entry(rest, v)
+                var e = Self.entry(rest, v); e.permissions = modes[k].map { FilePermissions(mode: $0).octal }; return e
             }
         }
     }
@@ -116,7 +124,7 @@ final class FakeProvider: FileProvider, @unchecked Sendable {
     }
 
     func stat(_ path: RemotePath) async throws -> RemoteEntry? {
-        lock.withLock { tree[path.string].map { Self.entry(path.lastComponent ?? "/", $0) } }
+        lock.withLock { tree[path.string].map { var e = Self.entry(path.lastComponent ?? "/", $0); e.permissions = modes[path.string].map { FilePermissions(mode: $0).octal }; return e } }
     }
 
     func download(_ path: RemotePath, to localFile: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
@@ -171,7 +179,7 @@ final class FakeProvider: FileProvider, @unchecked Sendable {
             if failRename?(from, to) == true { throw NetworkError.connectionLost }
             guard let n = tree[from.string] else { throw NetworkError.notFound(from.string) }
             guard tree[to.string] == nil else { throw NetworkError.conflict(to.string) }
-            tree[to.string] = n; tree[from.string] = nil
+            tree[to.string] = n; tree[from.string] = nil; modes[to.string] = modes.removeValue(forKey: from.string)
         }
     }
 
@@ -180,7 +188,7 @@ final class FakeProvider: FileProvider, @unchecked Sendable {
             log.append("delete \(path)")
             guard tree[path.string] != nil else { throw NetworkError.notFound(path.string) }
             if isDirectory, tree.keys.contains(where: { $0.hasPrefix(path.string + "/") }) { throw NetworkError.conflict("katalog niepusty") }
-            tree[path.string] = nil
+            tree[path.string] = nil; modes[path.string] = nil
         }
     }
 }

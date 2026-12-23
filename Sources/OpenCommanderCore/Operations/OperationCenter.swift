@@ -7,7 +7,8 @@ public struct PendingConflict: Identifiable, Equatable {
     public let conflict: Conflict
 }
 
-/// Kolejka zadań: wykonuje operacje po jednej, publikuje stan dla interfejsu.
+/// Kolejka zadań z dwoma torami: operacje na tym Macu i operacje z serwerami idą niezależnie, w każdym torze po jednej.
+/// Zadanie dotykające tych samych plików co wcześniejsze czeka na nie. Publikuje stan dla interfejsu.
 @MainActor @Observable
 public final class OperationCenter {
     public struct Job: Identifiable {
@@ -43,14 +44,18 @@ public final class OperationCenter {
         }
     }
 
+    enum Lane: CaseIterable { case local, server }
+
     public private(set) var jobs: [Job] = []
+    /// Pytanie do pokazania; kolejne (z drugiego toru) czeka na odpowiedź na to.
     public private(set) var pendingConflict: PendingConflict?
 
     @ObservationIgnored public var onJobFinished: ((Job) -> Void)?
+    /// Zadanie stanęło i czeka na decyzję użytkownika.
+    @ObservationIgnored public var onQuestion: ((Job, Conflict) -> Void)?
     @ObservationIgnored private let engine: FileOperationEngine
-    @ObservationIgnored private var runningTask: Task<Void, Never>?
-    @ObservationIgnored private var runningJobID: UUID?
-    @ObservationIgnored private var conflictContinuation: CheckedContinuation<ConflictDecision, Never>?
+    @ObservationIgnored private var running: [Lane: (jobID: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var questions: [(pending: PendingConflict, answer: CheckedContinuation<ConflictDecision, Never>)] = []
     @ObservationIgnored private var gates: [UUID: PauseGate] = [:]
     /// Zgłoszona systemowi aktywność: dopóki trwa, Mac nie zasypia z bezczynności, a App Nap nie spowalnia transferu.
     @ObservationIgnored private var activity: (any NSObjectProtocol)?
@@ -75,7 +80,7 @@ public final class OperationCenter {
         var job = Job(id: operation.id, operation: operation)
         job.progress.totalItems = operation.sources.count
         jobs.append(job)
-        startNextIfIdle()
+        startWaitingJobs()
     }
 
     /// Wstrzymuje zadanie (oczekujące w kolejce też — nie wystartuje, dopóki nie zostanie wznowione).
@@ -93,7 +98,7 @@ public final class OperationCenter {
         jobs[idx].bytesPerSecond = nil
         gate(jobID).resume()
         updateActivity()
-        startNextIfIdle()
+        startWaitingJobs()
     }
 
     private func gate(_ id: UUID) -> PauseGate {
@@ -107,14 +112,15 @@ public final class OperationCenter {
         gates[jobID]?.resume()
         switch jobs[idx].state {
         case .queued:
-            jobs[idx].state = .cancelled
+            // Zadanie nie ruszyło, ale ktoś może czekać na jego koniec (historia, plik obiecany Finderowi).
+            finish(jobID, OperationReport(results: jobs[idx].operation.sources.map { ItemResult(source: $0, outcome: .cancelled) }))
         case .running, .awaitingDecision:
             jobs[idx].cancelRequested = true
-            runningTask?.cancel()
-            if let cont = conflictContinuation {
-                conflictContinuation = nil
-                pendingConflict = nil
-                cont.resume(returning: ConflictDecision(.skip))
+            running.values.first { $0.jobID == jobID }?.task.cancel()
+            if let q = questions.firstIndex(where: { $0.pending.jobID == jobID }) {
+                let answer = questions.remove(at: q).answer
+                pendingConflict = questions.first?.pending
+                answer.resume(returning: ConflictDecision(.skip))
             }
         default:
             break
@@ -122,16 +128,16 @@ public final class OperationCenter {
     }
 
     public func resolveConflict(_ decision: ConflictDecision) {
-        guard let cont = conflictContinuation else { return }
-        conflictContinuation = nil
-        pendingConflict = nil
-        if let id = runningJobID, let idx = jobs.firstIndex(where: { $0.id == id }) {
+        guard !questions.isEmpty else { return }
+        let (question, answer) = questions.removeFirst()
+        pendingConflict = questions.first?.pending
+        if let idx = jobs.firstIndex(where: { $0.id == question.jobID }) {
             jobs[idx].state = .running
             // Czas oczekiwania na decyzję nie może zaburzyć prędkości.
             jobs[idx].lastSampleAt = Date()
             jobs[idx].lastSampleBytes = jobs[idx].progress.bytesDone
         }
-        cont.resume(returning: decision)
+        answer.resume(returning: decision)
     }
 
     /// Ręczne ponowienie nieudanych elementów zadania. Domyślnie **od początku**; z `resume: true` przerwane transfery
@@ -143,10 +149,7 @@ public final class OperationCenter {
               let report = job.report else { return false }
         let failed = report.failures.map(\.0)
         guard !failed.isEmpty else { return false }
-        var retry = FileOperation(kind: job.operation.kind, sources: failed, destination: job.operation.destination,
-                                  conflictPolicy: job.operation.conflictPolicy, resume: resume)
-        retry.label = job.operation.label
-        enqueue(retry)
+        enqueue(job.operation.retrying(failed, resume: resume))
         return true
     }
 
@@ -161,17 +164,48 @@ public final class OperationCenter {
 
     // MARK: - Wewnętrzne
 
-    private func startNextIfIdle() {
-        guard runningTask == nil, let idx = jobs.firstIndex(where: { $0.state == .queued && !$0.isPaused }) else { return }
+    private static func lane(_ op: FileOperation) -> Lane { op.involvesRemote ? .server : .local }
+
+    /// Ścieżki na tym Macu, które operacja czyta i które zmienia (drzewa: element z całą zawartością).
+    static func touched(_ op: FileOperation) -> (reads: [String], writes: [String]) {
+        let sources = op.sources.filter(\.isFileURL).map { PathSpelling.standardizedPath($0.path) }
+        var writes: [String] = op.kind == .move || op.kind == .trash ? sources : []
+        if let dest = op.destination, dest.isFileURL {
+            let base = PathSpelling.standardizedPath(dest.path)
+            writes += op.sources.map { PathSpelling.standardizedPath(base + "/" + (op.saveAs ?? $0.lastPathComponent)) }
+        }
+        return (op.kind == .copy ? sources : [], writes)
+    }
+
+    static func overlap(_ a: FileOperation, _ b: FileOperation) -> Bool {
+        let (x, y) = (touched(a), touched(b))
+        func meet(_ p: [String], _ q: [String]) -> Bool {
+            p.contains { one in q.contains { FileOperationEngine.isInside(one, of: $0) || FileOperationEngine.isInside($0, of: one) } }
+        }
+        return meet(x.writes, y.reads + y.writes) || meet(y.writes, x.reads)
+    }
+
+    private func startWaitingJobs() {
+        for lane in Lane.allCases where running[lane] == nil {
+            let next = jobs.indices.first { i in
+                let job = jobs[i]
+                guard job.state == .queued, !job.isPaused, Self.lane(job.operation) == lane else { return false }
+                // Zadanie dotykające tych samych plików co wcześniejsze czeka na nie — także we własnym torze, gdy tamto
+                // samo na coś czeka albo jest wstrzymane (np. serwer → A, A → B, B → C).
+                return !jobs[..<i].contains { !$0.state.isFinished && Self.overlap($0.operation, job.operation) }
+            }
+            if let next { start(next, lane: lane) }
+        }
+    }
+
+    private func start(_ idx: Int, lane: Lane) {
         let job = jobs[idx]
         jobs[idx].state = .running
         jobs[idx].startedAt = Date()
-        runningJobID = job.id
-        updateActivity()
         let engine = self.engine
         let jobID = job.id, operation = job.operation   // do domknięć trafiają tylko wartości, nie cały `Job`
         let pause = job.canPause ? gate(jobID) : nil
-        runningTask = Task { [weak self] in
+        let task = Task { [weak self] in
             let report = await engine.run(
                 operation,
                 conflictHandler: { [weak self] conflict in
@@ -185,13 +219,15 @@ public final class OperationCenter {
             )
             self?.finish(jobID, report)
         }
+        running[lane] = (jobID, task)
+        updateActivity()
     }
 
     /// Działa, gdy jakieś zadanie pracuje; wstrzymane przez użytkownika nie powinno trzymać Maca na nogach.
     private func updateActivity() {
-        let working = jobs.contains { $0.id == runningJobID && !$0.isPaused }
+        let working = jobs.contains { job in !job.isPaused && running.values.contains { $0.jobID == job.id } }
         if working, activity == nil {
-            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Operacja na plikach")
+            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: tr("Operacja na plikach"))
         } else if !working, let running = activity {
             ProcessInfo.processInfo.endActivity(running)
             activity = nil
@@ -201,9 +237,12 @@ public final class OperationCenter {
     private func askUser(_ conflict: Conflict, jobID: UUID) async -> ConflictDecision {
         if Task.isCancelled { return ConflictDecision(.skip) }
         return await withCheckedContinuation { cont in
-            conflictContinuation = cont
-            pendingConflict = PendingConflict(jobID: jobID, conflict: conflict)
-            if let idx = jobs.firstIndex(where: { $0.id == jobID }) { jobs[idx].state = .awaitingDecision }
+            questions.append((PendingConflict(jobID: jobID, conflict: conflict), cont))
+            pendingConflict = questions.first?.pending
+            if let idx = jobs.firstIndex(where: { $0.id == jobID }) {
+                jobs[idx].state = .awaitingDecision
+                onQuestion?(jobs[idx], conflict)
+            }
         }
     }
 
@@ -253,10 +292,9 @@ public final class OperationCenter {
         } else {
             jobs[idx].state = .completedWithIssues
         }
-        runningTask = nil
-        runningJobID = nil
+        running = running.filter { $0.value.jobID != id }
         updateActivity()
         onJobFinished?(jobs[idx])
-        startNextIfIdle()
+        startWaitingJobs()
     }
 }

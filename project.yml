@@ -1,6 +1,7 @@
 name: OpenCommander
 options:
   bundleIdPrefix: org.opencommander
+  developmentLanguage: pl
   deploymentTarget:
     macOS: "14.4"
   createIntermediateGroups: true

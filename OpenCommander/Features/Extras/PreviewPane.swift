@@ -13,12 +13,12 @@ struct PreviewPane: View {
     @State private var content: Content = .none
 
     enum Content: Equatable {
-        case none, message(String), text(id: String, String, markdown: Bool), image(id: String, NSImage), pdf(URL), quickLook(URL)
+        case none, message(String), markdown(id: String, String), code(id: String, AttributedString), image(id: String, NSImage), pdf(URL), quickLook(URL)
         static func == (a: Content, b: Content) -> Bool {
             switch (a, b) {
             case (.none, .none): return true
             case let (.message(x), .message(y)): return x == y
-            case let (.text(x, _, _), .text(y, _, _)), let (.image(x, _), .image(y, _)): return x == y
+            case let (.markdown(x, _), .markdown(y, _)), let (.code(x, _), .code(y, _)), let (.image(x, _), .image(y, _)): return x == y
             case let (.pdf(x), .pdf(y)), let (.quickLook(x), .quickLook(y)): return x == y
             default: return false
             }
@@ -37,17 +37,10 @@ struct PreviewPane: View {
     var body: some View {
         Group {
             switch content {
-            case .none: placeholder("Zaznacz plik, aby zobaczyć podgląd.", icon: "eye")
+            case .none: placeholder(tr("Zaznacz plik, aby zobaczyć podgląd."), icon: "eye")
             case .message(let m): placeholder(m, icon: "eye.slash")
-            case .text(_, let text, let markdown):
-                ScrollView([.vertical, .horizontal]) {
-                    Group {
-                        if markdown { MarkdownText(source: text) } else { Text(SyntaxHighlighter.highlight(text)).font(.system(.caption, design: .monospaced)) }
-                    }
-                    .textSelection(.enabled)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+            case .markdown(_, let text): scrolling { MarkdownText(source: text) }
+            case .code(_, let text): scrolling { Text(text).font(.system(.caption, design: .monospaced)) }
             case .image(_, let img):
                 Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit).padding(10)
             case .pdf(let url): PDFPreview(url: url)
@@ -69,6 +62,12 @@ struct PreviewPane: View {
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 
+    private func scrolling(@ViewBuilder _ text: () -> some View) -> some View {
+        ScrollView([.vertical, .horizontal]) {
+            text().textSelection(.enabled).padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private func placeholder(_ text: String, icon: String) -> some View {
         VStack(spacing: 8) {
             Image(systemName: icon).font(.largeTitle).foregroundStyle(.tertiary)
@@ -79,8 +78,8 @@ struct PreviewPane: View {
 
     private func load() async {
         guard let e = entry else { content = .none; return }
-        if e.url.isRemoteLocation { content = .message("Podgląd plików z serwera jest niedostępny — skopiuj plik na dysk (F5)."); return }
-        if e.isNavigable { content = .message("„\(e.name)” to folder."); return }
+        if e.url.isRemoteLocation { content = .message(tr("Podgląd plików z serwera jest niedostępny — skopiuj plik na dysk (F5).")); return }
+        if e.isNavigable { content = .message(tr("„\(e.name)” to folder.")); return }
         let ext = e.url.pathExtension.lowercased()
         if e.contentType?.conforms(to: .pdf) == true { content = .pdf(e.url); return }
         if e.contentType?.conforms(to: .image) == true {
@@ -94,13 +93,15 @@ struct PreviewPane: View {
             || (e.contentType.map { $0.conforms(to: .sourceCode) || $0.conforms(to: .plainText) || $0.conforms(to: .json) } ?? false)
         guard isText, (e.size ?? 0) <= Int64(Self.textLimit) else { content = .quickLook(e.url); return }
         let url = e.url, id = e.id
-        let text = await Task.detached(priority: .userInitiated) { () -> String? in
-            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.contains(0) else { return nil }
-            return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+        let markdown = ext == "md" || ext == "markdown"
+        // Kolorowanie dużego pliku trwa ułamek sekundy, więc też dzieje się w tle — nie przy każdym przeliczeniu widoku.
+        let loaded = await Task.detached(priority: .userInitiated) { () -> Content? in
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.contains(0),
+                  let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return nil }
+            return markdown ? .markdown(id: id, text) : .code(id: id, SyntaxHighlighter.highlight(text))
         }.value
         guard !Task.isCancelled else { return }
-        if let text { content = .text(id: id, text, markdown: ext == "md" || ext == "markdown") }
-        else { content = .quickLook(url) }
+        content = loaded ?? .quickLook(url)
     }
 }
 

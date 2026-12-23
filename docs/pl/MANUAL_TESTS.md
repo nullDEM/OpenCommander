@@ -142,3 +142,14 @@ Automatycznie sprawdzone tylko na testowym serwerze SFTP w procesie testów (sam
 - [ ] Woluminy pokazują zajętość; poniżej 10% wolnego pasek jest pomarańczowy z napisem „Mało miejsca”, poniżej 5% czerwony.
 - [ ] Każde połączenie ma swój kolor w pasku bocznym, nagłówku panelu i karcie; można go zmienić w formularzu połączenia.
 - [ ] Przy włączonym „Ogranicz ruch” (Ustawienia → Dostępność) panele i paski pojawiają się bez animacji.
+
+## Nowe funkcje (grudzień 2026)
+- [ ] Przeciągnij plik i folder z serwera do okna Findera: zostają pobrane; po anulowaniu nic nie zostaje.
+- [ ] Finder → prawy klik na folderze → Usługi → *Otwórz w OpenCommanderze*; upuszczenie folderu na ikonę w Docku.
+- [ ] Aplikacja Skróty: *Otwórz folder w OpenCommanderze* i *Wykonaj kopię serwera* są na liście i działają.
+- [ ] Powiadomienia: macOS pyta o zgodę raz; gdy aplikacja jest w tle, powiadamia o długiej operacji, błędzie i czekającym pytaniu.
+- [ ] Widok → Język → English i ponowne uruchomienie: menu, okna, rodzaje plików i daty są po angielsku; powrót do polskiego tak samo.
+- [ ] Uprawnienia na prawdziwym serwerze SFTP i FTP; serwer bez `SITE CHMOD` daje zrozumiały komunikat.
+- [ ] Kopia serwera dwa razy na prawdziwym serwerze: druga pobiera tylko zmienione pliki, pierwsza zostaje bez zmian.
+- [ ] Dokończenie przerwanego pobierania folderu z prawdziwego serwera po wyłączeniu i włączeniu Wi-Fi.
+- [ ] Import z FileZilli i z `~/.ssh/config`: hasła nie są importowane, duplikaty są oznaczone.

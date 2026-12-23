@@ -5,10 +5,10 @@ import Foundation
 public enum FileService {
     public static func validate(name: String) throws {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { throw OperationError.invalidName("nazwa nie może być pusta.") }
-        if name.contains("/") || name.contains("\0") { throw OperationError.invalidName("nazwa nie może zawierać znaku „/”.") }
-        if name == "." || name == ".." { throw OperationError.invalidName("zarezerwowana nazwa.") }
-        if name.utf8.count > 255 { throw OperationError.invalidName("nazwa jest za długa.") }
+        if trimmed.isEmpty { throw OperationError.invalidName(tr("nazwa nie może być pusta.")) }
+        if name.contains("/") || name.contains("\0") { throw OperationError.invalidName(tr("nazwa nie może zawierać znaku „/”.")) }
+        if name == "." || name == ".." { throw OperationError.invalidName(tr("zarezerwowana nazwa.")) }
+        if name.utf8.count > 255 { throw OperationError.invalidName(tr("nazwa jest za długa.")) }
     }
 
     @discardableResult
@@ -41,15 +41,20 @@ public enum FileService {
             // Ten sam plik, inna wielkość liter (lub normalizacja Unicode).
             let tmp = url.deletingLastPathComponent().appendingPathComponent("\(TempJournal.tempPrefix)\(UUID().uuidString)")
             journal?.register(.init(tmp: tmp.path, kind: .movedSource, original: url.path))
-            defer { journal?.unregister(tmpPath: tmp.path) }
+            var stranded = false   // wpis zostaje w dzienniku, gdy pliku nie udało się odłożyć
+            defer { if !stranded { journal?.unregister(tmpPath: tmp.path) } }
             do {
                 try SafeRename.move(url, to: tmp)
             } catch { throw OperationError.map(error, item: oldName) }
             do {
                 try SafeRename.move(tmp, to: target)
             } catch {
-                try? SafeRename.move(tmp, to: url) // wycofanie
-                throw OperationError.map(error, item: oldName)
+                let mapped = OperationError.map(error, item: oldName)
+                let place = FileOperationEngine.putBack(tmp, to: url, otherwiseIn: url.deletingLastPathComponent())   // wycofanie
+                if place == url { throw mapped }
+                stranded = place == nil
+                throw OperationError.other(name: oldName, reason: mapped.localizedDescription + " "
+                    + tr("Dawne miejsce „\(oldName)” jest zajęte, więc element jest teraz tutaj: „\((place ?? tmp).path)”."))
             }
             return target
         }
@@ -98,12 +103,12 @@ public enum Locations {
 
     public static func standard() -> [(String, String, URL)] {
         let fm = FileManager.default
-        var list: [(String, String, URL)] = [("Katalog domowy", "house", home)]
+        var list: [(String, String, URL)] = [(tr("Katalog domowy"), "house", home)]
         let dirs: [(String, String, FileManager.SearchPathDirectory)] = [
-            ("Pulpit", "menubar.dock.rectangle", .desktopDirectory),
-            ("Dokumenty", "doc", .documentDirectory),
-            ("Pobrane", "arrow.down.circle", .downloadsDirectory),
-            ("Programy", "square.grid.2x2", .applicationDirectory)
+            (tr("Pulpit"), "menubar.dock.rectangle", .desktopDirectory),
+            (tr("Dokumenty"), "doc", .documentDirectory),
+            (tr("Pobrane"), "arrow.down.circle", .downloadsDirectory),
+            (tr("Programy"), "square.grid.2x2", .applicationDirectory)
         ]
         for (title, icon, dir) in dirs {
             if let url = fm.urls(for: dir, in: dir == .applicationDirectory ? .localDomainMask : .userDomainMask).first {

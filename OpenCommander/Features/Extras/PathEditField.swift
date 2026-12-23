@@ -9,8 +9,7 @@ struct PathEditField: View {
     @Environment(\.theme) private var theme
     @Environment(\.glass) private var glass
     @State private var text = ""
-    @State private var suggestions: [URL] = []
-    @State private var highlighted: Int?
+    @State private var suggestions = SuggestionList()
     @State private var invalid = false
     @FocusState private var focused: Bool
 
@@ -28,11 +27,11 @@ struct PathEditField: View {
                 DispatchQueue.main.async { focused = true }
             }
             .onChange(of: focused) { _, now in if !now { finish() } }
-            .onChange(of: text) { _, _ in invalid = false; highlighted = nil }
+            .onChange(of: text) { _, _ in invalid = false; suggestions.clearHighlight() }
             .task(id: text) { await loadSuggestions() }
             .onSubmit(go)
-            .onKeyPress(.downArrow) { move(1); return .handled }
-            .onKeyPress(.upArrow) { move(-1); return .handled }
+            .onKeyPress(.downArrow) { suggestions.move(1); return .handled }
+            .onKeyPress(.upArrow) { suggestions.move(-1); return .handled }
             .onKeyPress(.tab) { complete(); return .handled }
             .onKeyPress(.escape) { finish(); return .handled }
             .accessibilityLabel("Wpisz ścieżkę folderu")
@@ -40,9 +39,9 @@ struct PathEditField: View {
     }
 
     @ViewBuilder private var suggestionList: some View {
-        if focused && !suggestions.isEmpty {
+        if focused && !suggestions.items.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(suggestions.enumerated()), id: \.element.path) { i, url in
+                ForEach(Array(suggestions.items.enumerated()), id: \.element.path) { i, url in
                     Button { navigate(url) } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "folder").foregroundStyle(.secondary)
@@ -53,7 +52,7 @@ struct PathEditField: View {
                         }
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(i == highlighted ? theme.accent.opacity(0.25) : Color.clear)
+                        .background(i == suggestions.highlighted ? theme.accent.opacity(0.25) : Color.clear)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -80,22 +79,15 @@ struct PathEditField: View {
         let found = await Task.detached(priority: .userInitiated) {
             PathCompletion.suggestions(for: t, relativeTo: base, places: places)
         }.value
-        if !Task.isCancelled { suggestions = found }
-    }
-
-    private func move(_ delta: Int) {
-        guard !suggestions.isEmpty else { return }
-        let next = (highlighted ?? (delta > 0 ? -1 : suggestions.count)) + delta
-        highlighted = min(max(next, 0), suggestions.count - 1)
+        if !Task.isCancelled { suggestions.replace(with: found) }
     }
 
     private func complete() {
-        let pick = highlighted.map { suggestions[$0] } ?? suggestions.first
-        if let pick { text = Self.display(pick) }
+        if let pick = suggestions.completion { text = Self.display(pick) }
     }
 
     private func go() {
-        if let h = highlighted, h < suggestions.count { navigate(suggestions[h]); return }
+        if let chosen = suggestions.chosen { navigate(chosen); return }
         let t = text, base = panel.location, places = state.knownPlaces
         Task {
             let target = await Task.detached(priority: .userInitiated) {
