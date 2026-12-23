@@ -15,7 +15,7 @@ No Electron, no account, no telemetry: the app only connects to servers you add 
 > [docs/README.pl.md](docs/README.pl.md).
 
 ## Status
-Early version **0.1**. The file logic is covered by automated tests (SwiftPM, temporary
+Early version **0.3**. The file logic is covered by automated tests (SwiftPM, temporary
 directories only; network protocols are tested against local servers started inside the test
 process), but **the interface is checked by hand**: the checklist is in
 [MANUAL_TESTS.md](MANUAL_TESTS.md). Expect bugs and report them through Issues.
