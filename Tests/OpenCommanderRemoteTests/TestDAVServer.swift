@@ -44,13 +44,13 @@ final class TestDAVServer: @unchecked Sendable {
     private func run() async throws {
         listener.newConnectionHandler = { [weak self] c in self?.handle(c) }
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            let once = NSLock(); var done = false
+            let once = NSLock(); let done = OnceFlag()
             listener.stateUpdateHandler = { st in
                 once.lock(); defer { once.unlock() }
-                guard !done else { return }
+                guard !done.value else { return }
                 switch st {
-                case .ready: done = true; cont.resume()
-                case .failed(let e): done = true; cont.resume(throwing: e)
+                case .ready: done.value = true; cont.resume()
+                case .failed(let e): done.value = true; cont.resume(throwing: e)
                 default: break
                 }
             }

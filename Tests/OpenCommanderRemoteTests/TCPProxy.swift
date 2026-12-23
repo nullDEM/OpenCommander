@@ -15,13 +15,13 @@ final class TCPProxy: @unchecked Sendable {
         listener = try NWListener(using: .tcp, on: .any)
         listener.newConnectionHandler = { [weak self] inbound in self?.accept(inbound) }
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            let once = NSLock(); var done = false
+            let once = NSLock(); let done = OnceFlag()
             listener.stateUpdateHandler = { state in
                 once.lock(); defer { once.unlock() }
-                guard !done else { return }
+                guard !done.value else { return }
                 switch state {
-                case .ready: done = true; c.resume()
-                case .failed(let e): done = true; c.resume(throwing: e)
+                case .ready: done.value = true; c.resume()
+                case .failed(let e): done.value = true; c.resume(throwing: e)
                 default: break
                 }
             }
@@ -51,3 +51,6 @@ final class TCPProxy: @unchecked Sendable {
 
     func stop() { dropAll(); listener.cancel() }
 }
+
+/// Znacznik „już rozstrzygnięte” współdzielony z domknięciem uruchamianym na innej kolejce; dostęp chroni zewnętrzny zamek.
+final class OnceFlag: @unchecked Sendable { var value = false }

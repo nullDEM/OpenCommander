@@ -121,15 +121,20 @@ public struct FileOperationEngine: Sendable {
                     conflictHandler: @escaping ConflictHandler = { _ in ConflictDecision(.skip) },
                     progress: @escaping ProgressHandler = { _ in },
                     pause: PauseGate? = nil) async -> OperationReport {
-        let conflictHandler: ConflictHandler = op.conflictPolicy.map { policy in { _ in ConflictDecision(policy, applyToAll: true) } }
-            ?? conflictHandler
+        // Z góry ustalona decyzja (polityka operacji) zastępuje pytanie użytkownika.
+        let resolveConflict: ConflictHandler
+        if let policy = op.conflictPolicy {
+            resolveConflict = { @Sendable _ in ConflictDecision(policy, applyToAll: true) }
+        } else {
+            resolveConflict = conflictHandler
+        }
         if op.involvesRemote || op.kind == .delete {
             guard let remote else {
                 return OperationReport(results: op.sources.map {
                     ItemResult(source: $0, outcome: .failed(.other(name: $0.lastPathComponent, reason: "obsługa serwerów zdalnych nie jest dostępna.")))
                 })
             }
-            return await remote.run(op, conflictHandler: conflictHandler, progress: progress)
+            return await remote.run(op, conflictHandler: resolveConflict, progress: progress)
         }
         var results: [ItemResult] = []
         var sticky: ConflictResolution?
@@ -155,7 +160,7 @@ public struct FileOperationEngine: Sendable {
                 outcome = .failed(.other(name: source.lastPathComponent, reason: "usuwanie trwałe jest dostępne tylko na serwerach zdalnych."))
             case .copy, .move:
                 if let dest = op.destination {
-                    outcome = await transfer(source, kind: op.kind, into: dest, handler: conflictHandler,
+                    outcome = await transfer(source, kind: op.kind, into: dest, handler: resolveConflict,
                                              sticky: &sticky, reporter: reporter, pause: pause)
                 } else {
                     outcome = .failed(.destinationUnavailable("?"))

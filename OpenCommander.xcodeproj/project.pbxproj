@@ -42,6 +42,7 @@
 		52604988EB5A5062B9A2BE55 /* FastPanelTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1939832B1BACE53CFC3F3724 /* FastPanelTable.swift */; };
 		545C201531C2DE102BAF20C3 /* SpeedChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6A78EFBE0983A5F7EBEC3C9 /* SpeedChart.swift */; };
 		57515171762AD083A1A36842 /* ThemeMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00941EB1B4B59BCB5709F4C1 /* ThemeMenu.swift */; };
+		639399593B04CE2811335D2A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A4F67073E5E7F2452FC9F2 /* AppDelegate.swift */; };
 		65AD6BF0AFD1A5768EEB9AB4 /* UIScreenshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C465F4E8F4D6947523102EE /* UIScreenshots.swift */; };
 		66FD241B56D3FB5B06D8A04B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4CADCE370033D94E97C19D6C /* Assets.xcassets */; };
 		6D566B14D1A3DA79F692009A /* AppState+Bindings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E5679A28C64EE6A46E5277 /* AppState+Bindings.swift */; };
@@ -174,6 +175,7 @@
 		E9C05DE342634C76ED0C799C /* ThumbnailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailView.swift; sourceTree = "<group>"; };
 		EFEF021ACC0F2E5BA9D5A237 /* OpenCommander-public */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "OpenCommander-public"; path = .; sourceTree = SOURCE_ROOT; };
 		F3DB0C36A203A2BAD0596CA4 /* ShortcutKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutKeys.swift; sourceTree = "<group>"; };
+		F5A4F67073E5E7F2452FC9F2 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		FAC06F1E41EBDFB79731DC8A /* PathEditField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathEditField.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -371,6 +373,7 @@
 			children = (
 				6EBA9976E9033B607F224A53 /* ActiveSheet.swift */,
 				BF69DC222746114ED8D8D05C /* AppCommands.swift */,
+				F5A4F67073E5E7F2452FC9F2 /* AppDelegate.swift */,
 				81EC1369F51296BFF9B49AD7 /* AppState.swift */,
 				A4E5679A28C64EE6A46E5277 /* AppState+Bindings.swift */,
 				3282914B0413BB4961947347 /* AppState+Features.swift */,
@@ -493,6 +496,7 @@
 			files = (
 				B11FCED5F55C2AAF4DB3990A /* ActiveSheet.swift in Sources */,
 				1EA027DB7BAF5830FF431467 /* AppCommands.swift in Sources */,
+				639399593B04CE2811335D2A /* AppDelegate.swift in Sources */,
 				6D566B14D1A3DA79F692009A /* AppState+Bindings.swift in Sources */,
 				33F6F5450D31AC0BD0A0DDD0 /* AppState+Features.swift in Sources */,
 				510C423684663025F75860CD /* AppState+RemoteOpen.swift in Sources */,

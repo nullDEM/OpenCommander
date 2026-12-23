@@ -197,6 +197,79 @@ final class FTPIntegrationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("drzewo").path))
     }
 
+    /// Pobrane pliki i foldery nie mogą być ukryte (flaga systemowa), nawet jeśli coś oznaczy je zaraz po zapisie;
+    /// ukryty jest tylko element z kropką w nazwie na serwerze — i to samą nazwą.
+    func testDownloadedItemsAreNotLeftHiddenBySystemFlag() async throws {
+        let src = work.appendingPathComponent("widoczne")
+        try FileManager.default.createDirectory(at: src.appendingPathComponent("pod"), withIntermediateDirectories: true)
+        try "a".write(to: src.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+        try "b".write(to: src.appendingPathComponent("pod/b.txt"), atomically: true, encoding: .utf8)
+        try "c".write(to: src.appendingPathComponent(".htaccess"), atomically: true, encoding: .utf8)
+        let p = try await provider(); defer { Task { await p.disconnect() } }
+        let dest = RemoteLocation(connectionID: UUID(), path: .root).url
+        let up = await engine(p).run(FileOperation(kind: .copy, sources: [src], destination: dest))
+        XCTAssertTrue(up.failures.isEmpty, up.summary)
+        let hooked = HookProvider(base: p) { _ in }
+        hooked.hideDownloadedFiles = true
+        let back = base.appendingPathComponent("pobrane2"); try FileManager.default.createDirectory(at: back, withIntermediateDirectories: true)
+        let remoteDir = RemoteLocation(connectionID: UUID(), path: RemotePath(parsing: "/widoczne")).url
+        let down = await engine(hooked).run(FileOperation(kind: .copy, sources: [remoteDir], destination: back))
+        XCTAssertTrue(down.failures.isEmpty, down.summary)
+        for rel in ["widoczne", "widoczne/pod", "widoczne/a.txt", "widoczne/pod/b.txt", "widoczne/.htaccess"] {
+            let url = back.appendingPathComponent(rel)
+            var info = stat(); XCTAssertEqual(lstat(url.path, &info), 0, rel)
+            XCTAssertEqual(info.st_flags & UInt32(UF_HIDDEN), 0, "\(rel) ma flagę „ukryty”")
+        }
+    }
+
+    /// Każdy listing pobiera cały katalog, więc ich liczba na plik decyduje o czasie wysyłania folderu z tysiącami plików.
+    func testFolderUploadNeedsAtMostTwoListingsPerFile() async throws {
+        let src = work.appendingPathComponent("wiele"); try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        for i in 0..<20 { try "x".write(to: src.appendingPathComponent("\(i).txt"), atomically: true, encoding: .utf8) }
+        let p = try await provider(); defer { Task { await p.disconnect() } }
+        let r = await engine(p).run(FileOperation(kind: .copy, sources: [src], destination: RemoteLocation(connectionID: UUID(), path: .root).url))
+        XCTAssertTrue(r.failures.isEmpty, r.summary)
+        let listings = server.commands.filter { $0.hasPrefix("MLSD") }.count
+        print("LISTINGI \(listings) na 20 plików")
+        XCTAssertLessThanOrEqual(listings, 20 * 2 + 5)
+    }
+
+    func testUploadDoesNotKeepWholeFileInMemory() async throws {
+        let big = work.appendingPathComponent("wielki.bin")
+        FileManager.default.createFile(atPath: big.path, contents: nil)
+        let h = try FileHandle(forWritingTo: big); try h.truncate(atOffset: 300 << 20); try h.close()
+        func resident() -> Int {
+            var i = mach_task_basic_info(); var c = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / 4)
+            _ = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &c) } }
+            return Int(i.resident_size) >> 20
+        }
+        // Serwer testowy działa w tym samym procesie i trzyma dane w pamięci, więc mierzymy samo źródło podawane libcurl.
+        let input = try FileHandle(forReadingFrom: big); defer { try? input.close() }
+        let source = FileChunkSource(input), before = resident()
+        let read = DispatchQueue(label: "curl").sync { () -> Int in
+            let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 16); defer { buffer.deallocate() }
+            var total = 0
+            while case let n = source.fill(buffer), n > 0 { total += n }
+            return total
+        }
+        XCTAssertEqual(read, 300 << 20)
+        XCTAssertLessThan(resident() - before, 60)
+    }
+
+    /// `stat` z pamięci podręcznej nie może czekać, aż skończy się transfer zajmujący kolejkę połączenia.
+    func testCachedStatAnswersWhileTransferOccupiesConnection() async throws {
+        try write("a.txt", "x")
+        let big = try localFile("duży.bin", bytes: 30_000_000)
+        let p = try await provider(); defer { Task { await p.disconnect() } }
+        let finished = Flag(), started = Flag()
+        let up = Task { try? await p.upload(from: big, to: RemotePath(parsing: "/.opencommander-tmp-test"), overwrite: false) { _ in started.set() }; finished.set() }
+        while !started.isSet { await Task.yield() }
+        let home = try await p.initialPath()
+        XCTAssertFalse(finished.isSet, "odpowiedź z pamięci czekała na koniec transferu")
+        XCTAssertEqual(home, .root)
+        await up.value
+    }
+
     func testDroppedUploadLeavesNoFinalFile() async throws {
         server.dropStorAfterBytes = 100_000
         let big = try localFile("duży.bin", bytes: 3_000_000)
@@ -224,4 +297,10 @@ final class FTPIntegrationTests: XCTestCase {
         let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
         XCTAssertFalse(names.contains("duży.bin"))
     }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock(); private var value = false
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
 }

@@ -195,8 +195,13 @@ public enum DuplicateFinder {
         var hasher = SHA256()
         while true {
             try Task.checkCancellation(); try stop?.check()
-            guard let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty else { break }
-            hasher.update(data: chunk)
+            // `FileHandle` oddaje bloki przez pulę autorelease; bez własnej puli cały plik zostawałby w pamięci do końca pętli.
+            let more = try autoreleasepool { () -> Bool in
+                guard let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
+                hasher.update(data: chunk)
+                return true
+            }
+            if !more { break }
         }
         return hex(hasher.finalize())
     }

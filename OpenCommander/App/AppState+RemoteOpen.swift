@@ -127,19 +127,26 @@ extension AppState {
         guard let folder = r.file.remoteFolder else { return }
         var op = FileOperation(kind: .copy, sources: [r.file.local], destination: folder, conflictPolicy: .replace)
         op.label = "Wysyłanie zmian: „\(r.file.name)” → \(r.server)"
-        pendingSendBacks[op.id] = r.file.id
-        operations.enqueue(op)
+        let operation = op
+        let local = r.file.local
+        Task {
+            // Stan kopii sprzed wysłania: zapisy zrobione w trakcie mają zostać oznaczone jako niewysłane.
+            guard let stamp = await Task.detached(operation: { FileStamp.of(local: local) }).value else {
+                alertMessage = "Nie można odczytać kopii „\(r.file.name)” — niczego nie wysłano."
+                return
+            }
+            pendingSendBacks[operation.id] = (r.file.id, stamp)
+            operations.enqueue(operation)
+        }
     }
 
-    func sendBackFinished(_ job: OperationCenter.Job, fileID: UUID) {
+    func sendBackFinished(_ job: OperationCenter.Job, fileID: UUID, stamp: FileStamp) {
         guard job.state == .completed, let file = openedRemoteFiles.first(where: { $0.id == fileID }),
               let loc = RemoteLocation(url: file.remote) else { return }
         Task {
-            let local = await Task.detached(operation: { FileStamp.of(local: file.local) }).value
             let remote = try? await connections.provider(for: loc.connectionID).stat(loc.path)
             guard let idx = openedRemoteFiles.firstIndex(where: { $0.id == fileID }) else { return }
-            if let local { openedRemoteFiles[idx].localBaseline = local }
-            openedRemoteFiles[idx].remoteBaseline = remote.flatMap { e in e.size.map { FileStamp(size: $0, modified: e.modified) } }
+            openedRemoteFiles[idx].markSent(stampBeforeSending: stamp, remote: remote.flatMap { e in e.size.map { FileStamp(size: $0, modified: e.modified) } })
             modifiedRemoteFiles.remove(fileID)
         }
     }

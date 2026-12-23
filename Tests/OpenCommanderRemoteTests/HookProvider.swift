@@ -6,6 +6,8 @@ import Foundation
 final class HookProvider: FileProvider, @unchecked Sendable {
     let base: any FileProvider; let hook: @Sendable (Int64) -> Void
     var onDownloadBytes: (@Sendable (Int64) -> Void)?
+    /// Symuluje system lub narzędzie w tle, które po zapisie pliku oznacza go jako ukryty (`UF_HIDDEN`).
+    var hideDownloadedFiles = false
     init(base: any FileProvider, onUploadBytes: @escaping @Sendable (Int64) -> Void) { self.base = base; self.hook = onUploadBytes }
     var capabilities: ProviderCapabilities { base.capabilities }
     func connect() async throws { try await base.connect() }
@@ -16,6 +18,7 @@ final class HookProvider: FileProvider, @unchecked Sendable {
     func download(_ p: RemotePath, to l: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let h = onDownloadBytes
         try await base.download(p, to: l) { n in h?(n); progress(n) }
+        if hideDownloadedFiles { chflags(l.path, UInt32(UF_HIDDEN)) }
     }
     func download(_ p: RemotePath, appendingTo l: URL, from o: Int64, progress: @escaping @Sendable (Int64) -> Void) async throws {
         try await base.download(p, appendingTo: l, from: o, progress: progress)

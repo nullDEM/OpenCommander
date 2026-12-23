@@ -23,9 +23,11 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
     private let queue = DispatchQueue(label: "org.opencommander.ftp", qos: .userInitiated)
     private let lock = NSLock()
     private var handle: CurlHandle?                 // dotykany tylko na `queue`
-    private var homePath: RemotePath = .root        // tylko na `queue`
+    // `homePath` i `cache` chroni `lock`, nie `queue`: kolejka jest zajęta przez cały transfer, więc `queue.sync`
+    // blokowałby wątek puli współbieżności nawet na godziny.
+    private var homePath: RemotePath = .root
     private var mlsd: Bool?                         // nil = jeszcze nie sprawdzono
-    private var cache: [String: (at: Date, entries: [String: RemoteEntry])] = [:]   // tylko na `queue`
+    private var cache: [String: (at: Date, entries: [String: RemoteEntry])] = [:]
     private var activeToken: CancelToken?
     private let cacheTTL: TimeInterval = 2
     private var connected = false
@@ -97,7 +99,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
         c.long(CURLOPT_LOW_SPEED_TIME, max(profile.connectTimeoutSeconds, 5))   // transfer bez postępu dłużej niż tyle = zerwany
         c.long(CURLOPT_FTP_SKIP_PASV_IP, 1)
         c.long(CURLOPT_FTP_USE_EPSV, 1)
-        c.long(CURLOPT_FTP_FILEMETHOD, Int(CURLFTPMETHOD_SINGLECWD.rawValue))
+        c.long(CURLOPT_FTP_FILEMETHOD, curlInt(CURLFTPMETHOD_SINGLECWD))
         c.long(CURLOPT_FTP_CREATE_MISSING_DIRS, 0)
         c.long(CURLOPT_TRANSFERTEXT, 0)        // binarnie
         if profile.auth == .anonymous {
@@ -107,8 +109,8 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
             c.str(CURLOPT_PASSWORD, context.credentials.password ?? "")
         }
         if profile.proto == .ftps {
-            c.long(CURLOPT_USE_SSL, Int(CURLUSESSL_ALL.rawValue))        // wymagany TLS — bez cichego obniżania
-            c.long(CURLOPT_FTPSSLAUTH, Int(CURLFTPAUTH_TLS.rawValue))     // jawny FTPS: AUTH TLS (nie przestarzałe AUTH SSL)
+            c.long(CURLOPT_USE_SSL, curlInt(CURLUSESSL_ALL))        // wymagany TLS — bez cichego obniżania
+            c.long(CURLOPT_FTPSSLAUTH, curlInt(CURLFTPAUTH_TLS))     // jawny FTPS: AUTH TLS (nie przestarzałe AUTH SSL)
             // TLS dokładnie 1.2: serwery FTP (np. ProFTPD) wymagają wznowienia sesji TLS na kanale danych, a libcurl robi to
             // niezawodnie tylko w TLS 1.2 — przy 1.3 serwer odpowiada 425. TLS 1.2 nadal jest bezpieczny.
             c.long(CURLOPT_SSLVERSION, Int(CURL_SSLVERSION_TLSv1_2) | Int(CURL_SSLVERSION_MAX_TLSv1_2))
@@ -135,8 +137,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
                 }
                 return .root
             }
-            queue.sync { homePath = home }
-            lock.withLock { connected = true }
+            lock.withLock { homePath = home; connected = true }
         } catch {
             await disconnect()
             throw mapped(error)
@@ -146,13 +147,14 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
     public func disconnect() async {
         let token = lock.withLock { () -> CancelToken? in connected = false; return activeToken }
         token?.cancel()
-        queue.async { [self] in handle?.close(); handle = nil; cache.removeAll() }
+        lock.withLock { cache.removeAll() }
+        queue.async { [self] in handle?.close(); handle = nil }
     }
 
     public func initialPath() async throws -> RemotePath {
         let configured = profile.initialPath.trimmingCharacters(in: .whitespaces)
         if !configured.isEmpty && configured != "~" { return RemotePath(parsing: configured) }
-        return queue.sync { homePath }
+        return lock.withLock { homePath }
     }
 
     /// `257 "/home/ola" is current directory` → `/home/ola` (cudzysłów podwojony oznacza cudzysłów w nazwie).
@@ -183,7 +185,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
                 let r = try listDirectory(h, token, dirURL)
                 return r
             }
-            queue.async { [self] in cache[path.string] = (Date(), Dictionary(entries.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })) }
+            lock.withLock { cache[path.string] = (Date(), Dictionary(entries.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })) }
             return entries
         } catch { throw mapped(error, path: path.string) }
     }
@@ -227,7 +229,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
         try ensureConnected()
         guard let name = path.lastComponent else { return RemoteEntry(name: "", kind: .directory) }
         let parent = path.parent
-        let cached = fresh ? nil : queue.sync { cache[parent.string].flatMap { Date().timeIntervalSince($0.at) < cacheTTL ? $0.entries : nil } }
+        let cached = fresh ? nil : lock.withLock { cache[parent.string].flatMap { Date().timeIntervalSince($0.at) < cacheTTL ? $0.entries : nil } }
         if let cached { return cached[name] }
         do { return try await list(parent).first { $0.name == name } }
         catch let e as NetworkError { if case .notFound = e { return nil }; throw e }
@@ -247,7 +249,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
                 op.onProgress = progress
                 var written: Int64 = 0
                 op.sink = { buf in
-                    do { try handleOut.write(contentsOf: Data(buf)); written += Int64(buf.count); return true } catch { return false }
+                    do { try autoreleasepool { try handleOut.write(contentsOf: Data(buf)) }; written += Int64(buf.count); return true } catch { return false }
                 }
                 let rc = h.perform(op) { c in baseConfig(c); c.str(CURLOPT_URL, fileURL) }
                 try check(rc, op)
@@ -270,7 +272,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
                 op.onProgress = { progress(offset + $0) }
                 var written: Int64 = 0
                 op.sink = { buf in
-                    do { try handleOut.write(contentsOf: Data(buf)); written += Int64(buf.count); return true } catch { return false }
+                    do { try autoreleasepool { try handleOut.write(contentsOf: Data(buf)) }; written += Int64(buf.count); return true } catch { return false }
                 }
                 let rc = h.perform(op) { c in baseConfig(c); c.str(CURLOPT_URL, fileURL); c.off(CURLOPT_RESUME_FROM_LARGE, offset) }
                 try check(rc, op)
@@ -308,23 +310,24 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
             try await run { [self] h, token in
                 let op = CurlOperation(token: token)
                 op.onProgress = { progress(offset + $0) }
-                op.source = { buf in
-                    guard let d = try? input.read(upToCount: buf.count), !d.isEmpty else { return 0 }
-                    d.copyBytes(to: buf); return d.count
-                }
+                let reader = FileChunkSource(input)
+                op.source = reader.fill
                 let rc = h.perform(op) { c in
                     baseConfig(c); c.str(CURLOPT_URL, fileURL)
                     c.long(CURLOPT_UPLOAD, 1); c.long(CURLOPT_APPEND, 1); c.off(CURLOPT_INFILESIZE_LARGE, max(0, size - offset))
                 }
+                if let failure = reader.failure { throw failure }   // błąd dysku, a nie serwera
                 try check(rc, op)
             }
-            queue.async { [self] in cache.removeValue(forKey: path.parent.string) }
+            lock.withLock { _ = cache.removeValue(forKey: path.parent.string) }
         } catch { throw mapped(error, path: path.string) }
     }
 
     public func upload(from localFile: URL, to path: RemotePath, overwrite: Bool, progress: @escaping @Sendable (Int64) -> Void) async throws {
         try ensureConnected()
-        if !overwrite, try await stat(path, fresh: true) != nil { throw NetworkError.conflict(path.string) }
+        // Nazwa tymczasowa silnika zawiera świeże UUID, więc nie może być zajęta — pomijamy listing całego katalogu.
+        let ownTemp = path.lastComponent?.hasPrefix(TempJournal.tempPrefix) == true
+        if !overwrite, !ownTemp, try await stat(path, fresh: true) != nil { throw NetworkError.conflict(path.string) }
         let size = (try? FileManager.default.attributesOfItem(atPath: localFile.path)[.size] as? NSNumber)?.int64Value ?? 0
         let input = try FileHandle(forReadingFrom: localFile)
         defer { try? input.close() }
@@ -333,17 +336,16 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
             try await run { [self] h, token in
                 let op = CurlOperation(token: token)
                 op.onProgress = progress
-                op.source = { buf in
-                    guard let d = try? input.read(upToCount: buf.count), !d.isEmpty else { return 0 }
-                    d.copyBytes(to: buf); return d.count
-                }
+                let reader = FileChunkSource(input)
+                op.source = reader.fill
                 let rc = h.perform(op) { c in
                     baseConfig(c); c.str(CURLOPT_URL, fileURL)
                     c.long(CURLOPT_UPLOAD, 1); c.off(CURLOPT_INFILESIZE_LARGE, size)
                 }
+                if let failure = reader.failure { throw failure }   // błąd dysku, a nie serwera
                 try check(rc, op)
             }
-            queue.async { [self] in cache.removeValue(forKey: path.parent.string) }
+            lock.withLock { _ = cache.removeValue(forKey: path.parent.string) }
         } catch { throw mapped(error, path: path.string) }
     }
 
@@ -360,7 +362,7 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
                 try check(rc, op)
             }
         } catch { throw mapped(error, path: path) }
-        queue.async { [self] in cache.removeAll() }
+        lock.withLock { cache.removeAll() }
     }
 
     public func makeDirectory(_ path: RemotePath) async throws {
@@ -373,7 +375,8 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
     public func rename(_ from: RemotePath, to: RemotePath) async throws {
         try ensureConnected()
         guard try await stat(from, fresh: true) != nil else { throw NetworkError.notFound(from.string) }
-        if try await stat(to, fresh: true) != nil { throw NetworkError.conflict(to.string) }   // RNTO bywa nadpisujące — nie ryzykujemy
+        // W tym samym katalogu wystarcza listing pobrany przed chwilą na potrzeby `from`.
+        if try await stat(to, fresh: from.parent != to.parent) != nil { throw NetworkError.conflict(to.string) }   // RNTO bywa nadpisujące — nie ryzykujemy
         try await quote(["RNFR \(try commandPath(from))", "RNTO \(try commandPath(to))"], path: from.string)
     }
 
@@ -442,5 +445,23 @@ public final class FTPProvider: FileProvider, @unchecked Sendable {
         default: break
         }
         return n
+    }
+}
+
+/// Podaje libcurl kolejne fragmenty pliku lokalnego. Własna pula autorelease: bez niej każdy odczytany blok zostawałby
+/// w pamięci do końca transferu, czyli wysyłanie pliku 4 GB zajmowałoby 4 GB RAM.
+final class FileChunkSource {
+    private let input: FileHandle
+    private(set) var failure: Error?
+    init(_ input: FileHandle) { self.input = input }
+
+    func fill(_ buffer: UnsafeMutableRawBufferPointer) -> Int {
+        autoreleasepool {
+            do {
+                guard let data = try input.read(upToCount: buffer.count), !data.isEmpty else { return 0 }
+                data.copyBytes(to: buffer)
+                return data.count
+            } catch { failure = error; return Int(CURL_READFUNC_ABORT) }
+        }
     }
 }

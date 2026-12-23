@@ -54,6 +54,13 @@ public struct RemoteOpenedFile: Identifiable, Equatable, Sendable {
         return !now.sameVersion(as: localBaseline)
     }
 
+    /// Po udanym wysłaniu: punktem odniesienia jest stan kopii sprzed startu wysyłania. Stan „po” zawierałby też zapisy
+    /// zrobione w trakcie, które na serwer nie dotarły, i aplikacja uznałaby je za wysłane.
+    public mutating func markSent(stampBeforeSending: FileStamp, remote: FileStamp?) {
+        localBaseline = stampBeforeSending
+        remoteBaseline = remote
+    }
+
     /// Czy plik na serwerze zmienił się od pobrania (ktoś inny go zapisał albo usunął).
     public func serverChanged(now: RemoteEntry?) -> Bool {
         guard let base = remoteBaseline else { return false }

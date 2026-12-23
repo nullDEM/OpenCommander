@@ -56,7 +56,7 @@ final class CurlHandle {
 
     /// Wykonuje żądanie ze świeżą konfiguracją. `configure` ustawia URL, protokół i dane; zwraca kod libcurl.
     func perform(_ op: CurlOperation, configure: (CurlConfig) -> Void) -> Int {
-        guard let h else { return Int(CURLE_FAILED_INIT.rawValue) }
+        guard let h else { return curlInt(CURLE_FAILED_INIT) }
         curl_easy_reset(h)
         let cfg = CurlConfig(h)
         let opPtr = Unmanaged.passUnretained(op).toOpaque()
@@ -104,7 +104,7 @@ final class CurlHandle {
         let rc: CURLcode = curl_easy_perform(h)
         _ = oc_setopt_ptr(h, CURLOPT_ERRORBUFFER, nil)   // uchwyt przeżywa operację — nie zostawiamy wskaźnika do zwolnionej pamięci
         cfg.releaseLists()
-        return Int(rc.rawValue)
+        return curlInt(rc)
     }
 
     func infoOff(_ info: CURLINFO) -> Int64? {
@@ -132,3 +132,8 @@ final class CurlConfig {
     }
     func releaseLists() { lists.forEach { curl_slist_free_all($0) }; lists.removeAll() }
 }
+
+/// Stałe libcurl raz są wyliczeniami (`.rawValue`), raz zwykłymi liczbami (zależnie od wersji SDK); te dwa warianty
+/// przyjmują obie postacie, więc kod buduje się z każdym SDK.
+@inline(__always) func curlInt<T: BinaryInteger>(_ value: T) -> Int { Int(value) }
+@inline(__always) func curlInt<T: RawRepresentable>(_ value: T) -> Int where T.RawValue: BinaryInteger { Int(value.rawValue) }

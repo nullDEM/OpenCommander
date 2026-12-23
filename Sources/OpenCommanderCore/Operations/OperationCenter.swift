@@ -52,6 +52,9 @@ public final class OperationCenter {
     @ObservationIgnored private var runningJobID: UUID?
     @ObservationIgnored private var conflictContinuation: CheckedContinuation<ConflictDecision, Never>?
     @ObservationIgnored private var gates: [UUID: PauseGate] = [:]
+    /// Zgłoszona systemowi aktywność: dopóki trwa, Mac nie zasypia z bezczynności, a App Nap nie spowalnia transferu.
+    @ObservationIgnored private var activity: (any NSObjectProtocol)?
+    var preventsSleep: Bool { activity != nil }
 
     public init(trasher: any Trashing = SystemTrasher(), journal: TempJournal? = nil, remote: (any RemoteOperationHandling)? = nil) {
         self.engine = FileOperationEngine(trasher: trasher, journal: journal, remote: remote)
@@ -80,6 +83,7 @@ public final class OperationCenter {
         guard let idx = jobs.firstIndex(where: { $0.id == jobID }), jobs[idx].canPause, !jobs[idx].state.isFinished else { return }
         jobs[idx].isPaused = true
         gate(jobID).pause()
+        updateActivity()
     }
 
     public func resume(_ jobID: UUID) {
@@ -88,6 +92,7 @@ public final class OperationCenter {
         jobs[idx].lastSampleAt = nil      // czas wstrzymania nie zaniża prędkości
         jobs[idx].bytesPerSecond = nil
         gate(jobID).resume()
+        updateActivity()
         startNextIfIdle()
     }
 
@@ -162,6 +167,7 @@ public final class OperationCenter {
         jobs[idx].state = .running
         jobs[idx].startedAt = Date()
         runningJobID = job.id
+        updateActivity()
         let engine = self.engine
         let jobID = job.id, operation = job.operation   // do domknięć trafiają tylko wartości, nie cały `Job`
         let pause = job.canPause ? gate(jobID) : nil
@@ -178,6 +184,17 @@ public final class OperationCenter {
                 pause: pause
             )
             self?.finish(jobID, report)
+        }
+    }
+
+    /// Działa, gdy jakieś zadanie pracuje; wstrzymane przez użytkownika nie powinno trzymać Maca na nogach.
+    private func updateActivity() {
+        let working = jobs.contains { $0.id == runningJobID && !$0.isPaused }
+        if working, activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Operacja na plikach")
+        } else if !working, let running = activity {
+            ProcessInfo.processInfo.endActivity(running)
+            activity = nil
         }
     }
 
@@ -238,6 +255,7 @@ public final class OperationCenter {
         }
         runningTask = nil
         runningJobID = nil
+        updateActivity()
         onJobFinished?(jobs[idx])
         startNextIfIdle()
     }

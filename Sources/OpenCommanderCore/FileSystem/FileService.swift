@@ -29,7 +29,6 @@ public enum FileService {
     @discardableResult
     public static func rename(_ url: URL, to newName: String, journal: TempJournal? = nil) throws -> URL {
         try validate(name: newName)
-        let fm = FileManager.default
         let oldName = url.lastPathComponent
         if newName == oldName { return url }
         guard exists(url) else { throw OperationError.sourceMissing(oldName) }

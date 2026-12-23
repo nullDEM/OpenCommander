@@ -37,6 +37,8 @@ another `swift test`. Run it after changing any code below, and add a mutation w
 | Remote delete: depth first, links deleted as links | `RemoteTransferEngine.deleteItem`, `deleteTree` | `testRemoteDeleteRemovesTreeDepthFirstAndMissingIsSkipped`, `testDeleteNeverFollowsSymlinks` (`remote-delete-*`) |
 | Remote replace keeps the old file as a backup until the new one is in place | `RemoteTransferEngine.uploadFile` | `testReplaceWithFailingFinalRenameKeepsOldRemoteFile` and siblings (`remote-replace-keeps-old-until-swap`) |
 | Server names cannot leave the download folder | `RemoteTransferEngine.collectDownloads` (`LocalMapping`) | `testMaliciousNamesFromServerAreBlockedDuringDownload`, `LocalMappingTests` (`download-blocks-traversal-names`) |
+| A failed folder download (one bad file, a lost connection) keeps the files already fetched under a separate name, “name (niepełne)”, never the real one; cancelling and a full disk still clean up | `RemoteTransferEngine.downloadItem`, `RemoteTransferEngine.keepDownloadedPart` | `AuditFixesTests` (`failed-folder-download-keeps-files`) |
+| A second running copy of the app never sweeps the temporary files of the first (`flock`) | `TempJournal.exclusive`, `TempJournal.sweep` | `AuditFixesTests/testSecondInstanceDoesNotRemoveFilesOfRunningOne` (`journal-spares-running-instance`) |
 | A partial copy is kept only after a lost connection or timeout; it is resumed only on the user's explicit request and only after verification (source size and date unchanged, the last up to 64 KiB match); otherwise only our own `.opencommander-tmp-*` leftover is removed and the file starts over | `RemoteTransferEngine.downloadItem`, `RemoteTransferEngine.uploadFile`, `PartialTransfers` | `ResumeAndParallelTests`, `ResumeAndKeysTests` (`resume-only-when-asked`, `resume-checks-overlap`, `resume-checks-source-date`, `partial-only-after-interruption`, `partial-upload-only-after-interruption`) |
 | Files opened from a server are working copies in a new folder per file; nothing is sent back without a confirmation naming the server, which also warns when the server copy changed; finishing moves the copy to the Trash | `AppState+RemoteOpen.openRemote`, `RemoteOpenedFile` | `RemoteOpenedFileTests` (`opened-file-server-change`), UI self-test against the test SFTP server |
 | Only volumes with `canEject` are ejected | `VolumeEjector.eject` | `EjectPolicyTests/testEjectRefusesNonEjectable` (`eject-only-ejectable`) |
@@ -64,7 +66,7 @@ Kept in sync by `SourceAuditTests` (file name without `.swift`, then the member 
 - Debug self-test: `UIFeatureSelfTest.shot` (window screenshots into `OC_SHOT_DIR`), `UIFeatureSelfTest.remoteSection`, `UIFeatureSelfTest.visualSection`
 - Files from servers: `AppState+RemoteOpen.openRemote`, `AppState+RemoteOpen.expirePartialTransfers`
 - Servers (engine): `RemoteTransferEngine.uploadFile`, `RemoteTransferEngine.collectUploads`,
-  `RemoteTransferEngine.downloadItem`, `RemoteTransferEngine.downloadDirectory`, `RemoteTransferEngine.collectDownloads`,
+  `RemoteTransferEngine.downloadItem`, `RemoteTransferEngine.keepDownloadedPart`, `RemoteTransferEngine.downloadDirectory`, `RemoteTransferEngine.collectDownloads`,
   `RemoteTransferEngine.deleteItem`, `RemoteTransferEngine.deleteTree`
 - Servers (protocol adapters): `SFTPProvider.download`, `SFTPProvider.upload`, `SFTPProvider.makeDirectory`,
   `SFTPProvider.rename`, `SFTPProvider.delete`, `FTPProvider.download`, `FTPProvider.upload`,

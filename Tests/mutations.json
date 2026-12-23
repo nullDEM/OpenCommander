@@ -328,5 +328,44 @@
     "replace": "for info in keys where importStatus(of: info) != .alreadyTrusted {",
     "tests": "KnownHostsTests",
     "covers": []
+  },
+  {
+    "id": "download-not-left-hidden",
+    "rule": "A downloaded file or folder is never left with the system \"hidden\" flag; only a leading dot on the server name hides it.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "                HiddenFlag.clearTree(at: finalTarget)   // dopiero teraz",
+    "replace": "                HiddenFlag.clear(at: finalTarget)   // dopiero teraz",
+    "tests": "AuditFixesTests/testFlagSetLaterOnTemporaryTreeIsClearedAfterDownload",
+    "covers": []
+  },
+  {
+    "id": "failed-folder-download-keeps-files",
+    "rule": "A failed folder download keeps the files already fetched, under a name that does not look complete.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "if isDirectory, let kept = Self.keepDownloadedPart(",
+    "replace": "if false, let kept = Self.keepDownloadedPart(",
+    "tests": "AuditFixesTests/(testOneBadFileDoesNotThrowAwayTheWholeDownloadedFolder|testLostConnectionKeepsFilesAlreadyDownloadedInFolder)",
+    "covers": [
+      "RemoteTransferEngine.downloadItem",
+      "RemoteTransferEngine.keepDownloadedPart"
+    ]
+  },
+  {
+    "id": "journal-spares-running-instance",
+    "rule": "A second running copy of the app never sweeps the temporary files of the first.",
+    "file": "Sources/OpenCommanderCore/Persistence/FileLock.swift",
+    "find": "guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); return nil }",
+    "replace": "_ = flock(fd, LOCK_EX | LOCK_NB)",
+    "tests": "AuditFixesTests/testSecondInstanceDoesNotRemoveFilesOfRunningOne",
+    "covers": []
+  },
+  {
+    "id": "download-case-collision-reported",
+    "rule": "Two server names that differ only in case never overwrite each other on a case-insensitive disk.",
+    "file": "Sources/OpenCommanderCore/Operations/RemoteTransferEngine.swift",
+    "find": "!taken.insert(caseSensitive ? key : key.lowercased()).inserted {",
+    "replace": "!taken.insert(key).inserted {",
+    "tests": "AuditFixesTests/testNamesDifferingOnlyInCaseAreReportedNotOverwritten",
+    "covers": []
   }
 ]

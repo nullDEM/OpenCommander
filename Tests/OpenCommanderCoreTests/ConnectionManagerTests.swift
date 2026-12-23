@@ -83,7 +83,7 @@ final class ConnectionManagerTests: XCTestCase {
         m.credentialPrompt = { _, kind in asked += 1; XCTAssertEqual(kind, .password); return "z-pytania" }
         _ = try await m.connect(p.id)
         XCTAssertEqual(asked, 1)
-        await m.noteFailure(p.id, NetworkError.connectionLost)
+        m.noteFailure(p.id, NetworkError.connectionLost)
         _ = try await m.provider(for: p.id)   // ponowne połączenie bez ponownego pytania
         XCTAssertEqual(asked, 1)
         await m.disconnect(p.id)

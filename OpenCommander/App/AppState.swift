@@ -81,7 +81,7 @@ final class AppState {
     var pendingSendBack: SendBackRequest?
     var pendingCloseRemote: RemoteOpenedFile?
     @ObservationIgnored var pendingOpens: [UUID: PendingRemoteOpen] = [:]
-    @ObservationIgnored var pendingSendBacks: [UUID: UUID] = [:]
+    @ObservationIgnored var pendingSendBacks: [UUID: (fileID: UUID, stamp: FileStamp)] = [:]
     @ObservationIgnored var remoteWatchTask: Task<Void, Never>?
     /// Ile plików z folderu przesyłać naraz (1 = po kolei). Każdy dodatkowy plik SFTP/FTP to osobne połączenie.
     var parallelTransfers: Int = AppState.storedParallelTransfers {
@@ -437,7 +437,7 @@ final class AppState {
     private func jobFinished(_ job: OperationCenter.Job) {
         OperationHistory.shared.record(OperationHistory.entry(for: job.operation, state: job.state, report: job.report))
         if let open = pendingOpens.removeValue(forKey: job.id) { remoteOpenFinished(job, open) }
-        if let fileID = pendingSendBacks.removeValue(forKey: job.id) { sendBackFinished(job, fileID: fileID) }
+        if let sent = pendingSendBacks.removeValue(forKey: job.id) { sendBackFinished(job, fileID: sent.fileID, stamp: sent.stamp) }
         refreshAll()
         // Błędy mają być widoczne bez szukania — rozwiń obszar operacji.
         if job.state == .failed || job.state == .completedWithIssues { operationsExpanded = true }

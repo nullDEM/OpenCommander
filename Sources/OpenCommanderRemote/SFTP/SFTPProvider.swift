@@ -288,7 +288,7 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
             do {
                 while true {
                     try Task.checkCancellation()
-                    guard let chunk = try input.read(upToCount: Self.chunkSize), !chunk.isEmpty else { break }
+                    guard let chunk = try autoreleasepool(invoking: { try input.read(upToCount: Self.chunkSize) }), !chunk.isEmpty else { break }
                     let buf = ByteBuffer(data: chunk)
                     let pos = at
                     try await call { try await file.write(buf, at: pos) }
@@ -319,7 +319,7 @@ public final class SFTPProvider: FileProvider, @unchecked Sendable {
             do {
                 while true {
                     try Task.checkCancellation()
-                    guard let chunk = try input.read(upToCount: Self.chunkSize), !chunk.isEmpty else { break }
+                    guard let chunk = try autoreleasepool(invoking: { try input.read(upToCount: Self.chunkSize) }), !chunk.isEmpty else { break }
                     let buf = ByteBuffer(data: chunk)
                     let at = offset
                     try await call { try await file.write(buf, at: at) }

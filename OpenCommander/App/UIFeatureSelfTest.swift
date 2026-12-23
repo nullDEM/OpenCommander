@@ -463,6 +463,22 @@ enum UIFeatureSelfTest {
             await wait(1.2)
         }
         check(state.operations.jobs.first { $0.id == op.id }?.state == .running, "transfer trwa podczas zmiany motywów")
+        // Zamykanie w trakcie transferu: pytanie, a domyślna odpowiedź zostawia aplikację i transfer.
+        if state.operations.hasActiveJobs {
+            check(NSApp.delegate?.applicationShouldTerminateAfterLastWindowClosed?(NSApp) == false, "zamknięcie okna w trakcie transferu nie kończy aplikacji")
+            var asked = false
+            let click = Timer(timeInterval: 0.8, repeats: false) { _ in
+                MainActor.assumeIsolated {
+                    guard let alert = NSApp.modalWindow, let button = alert.defaultButtonCell?.controlView as? NSButton else { NSApp.abortModal(); return }
+                    asked = button.title == "Nie zamykaj"
+                    button.performClick(nil)
+                }
+            }
+            RunLoop.main.add(click, forMode: .common)
+            NSApp.terminate(nil)
+            check(asked, "⌘Q w trakcie transferu pyta przed przerwaniem")
+            check(state.operations.hasActiveJobs, "po „Nie zamykaj” transfer trwa dalej")
+        }
         state.operations.cancel(op.id)
         await state.operations.waitUntilIdle()
         check(await until(3) { DockProgress.shown == nil && NSApp.dockTile.contentView == nil }, "po zakończeniu ikona w Docku wraca do normy")

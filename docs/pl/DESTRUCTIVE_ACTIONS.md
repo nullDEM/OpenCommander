@@ -36,6 +36,8 @@ równolegle z innym `swift test`. Uruchom po każdej zmianie kodu z listy poniż
 | Usuwanie na serwerze: najpierw zawartość, dowiązania jako dowiązania | `RemoteTransferEngine.deleteItem`, `deleteTree` | `testRemoteDeleteRemovesTreeDepthFirstAndMissingIsSkipped`, `testDeleteNeverFollowsSymlinks` (`remote-delete-*`) |
 | Zastąpienie na serwerze trzyma stary plik jako zapas, dopóki nowy nie jest na miejscu | `RemoteTransferEngine.uploadFile` | `testReplaceWithFailingFinalRenameKeepsOldRemoteFile` i pokrewne (`remote-replace-keeps-old-until-swap`) |
 | Nazwy z serwera nie wyjdą poza folder pobierania | `RemoteTransferEngine.collectDownloads` (`LocalMapping`) | `testMaliciousNamesFromServerAreBlockedDuringDownload`, `LocalMappingTests` (`download-blocks-traversal-names`) |
+| Nieudane pobranie folderu (jeden zły plik, zerwane połączenie) zostawia już pobrane pliki pod osobną nazwą „nazwa (niepełne)”, nigdy pod właściwą; anulowanie i pełny dysk nadal sprzątają | `RemoteTransferEngine.downloadItem`, `RemoteTransferEngine.keepDownloadedPart` | `AuditFixesTests` (`failed-folder-download-keeps-files`) |
+| Druga uruchomiona kopia aplikacji nie sprząta plików tymczasowych pierwszej (`flock`) | `TempJournal.exclusive`, `TempJournal.sweep` | `AuditFixesTests/testSecondInstanceDoesNotRemoveFilesOfRunningOne` (`journal-spares-running-instance`) |
 | Częściowa kopia zostaje tylko po zerwaniu połączenia lub przekroczeniu czasu; wznawiana jest wyłącznie na jawną prośbę użytkownika i po weryfikacji (rozmiar i data źródła bez zmian, zgodne ostatnie do 64 KiB); inaczej usuwana jest tylko nasza pozostałość `.opencommander-tmp-*`, a plik idzie od początku | `RemoteTransferEngine.downloadItem`, `RemoteTransferEngine.uploadFile`, `PartialTransfers` | `ResumeAndParallelTests`, `ResumeAndKeysTests` (`resume-only-when-asked`, `resume-checks-overlap`, `resume-checks-source-date`, `partial-only-after-interruption`, `partial-upload-only-after-interruption`) |
 | Pliki otwarte z serwera to kopie robocze w nowym folderze dla każdego pliku; nic nie wraca na serwer bez potwierdzenia z nazwą serwera, które ostrzega też, gdy plik na serwerze się zmienił; zakończenie przenosi kopię do Kosza | `AppState+RemoteOpen.openRemote`, `RemoteOpenedFile` | `RemoteOpenedFileTests` (`opened-file-server-change`), samotest aplikacji na testowym serwerze SFTP |
 | Wysuwane są tylko woluminy z `canEject` | `VolumeEjector.eject` | `EjectPolicyTests/testEjectRefusesNonEjectable` (`eject-only-ejectable`) |
@@ -64,7 +66,7 @@ Utrzymywane w zgodzie z kodem przez `SourceAuditTests` (nazwa pliku bez `.swift`
 - Samotest Debug: `UIFeatureSelfTest.shot` (zrzuty okien do `OC_SHOT_DIR`), `UIFeatureSelfTest.remoteSection`, `UIFeatureSelfTest.visualSection`
 - Pliki z serwerów: `AppState+RemoteOpen.openRemote`, `AppState+RemoteOpen.expirePartialTransfers`
 - Serwery (silnik): `RemoteTransferEngine.uploadFile`, `RemoteTransferEngine.collectUploads`,
-  `RemoteTransferEngine.downloadItem`, `RemoteTransferEngine.downloadDirectory`, `RemoteTransferEngine.collectDownloads`,
+  `RemoteTransferEngine.downloadItem`, `RemoteTransferEngine.keepDownloadedPart`, `RemoteTransferEngine.downloadDirectory`, `RemoteTransferEngine.collectDownloads`,
   `RemoteTransferEngine.deleteItem`, `RemoteTransferEngine.deleteTree`
 - Serwery (adaptery protokołów): `SFTPProvider.download`, `SFTPProvider.upload`, `SFTPProvider.makeDirectory`,
   `SFTPProvider.rename`, `SFTPProvider.delete`, `FTPProvider.download`, `FTPProvider.upload`,

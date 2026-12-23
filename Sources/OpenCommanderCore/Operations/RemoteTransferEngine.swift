@@ -230,7 +230,8 @@ public struct RemoteTransferEngine: RemoteOperationHandling {
     }
 
     /// Błąd jednego pliku w folderze: zapisujemy i idziemy dalej; anulowanie i utrata połączenia przerywają całość.
-    static func absorb(_ error: Error, job: TransferJob, into problems: ProblemList) throws {
+    static func absorb(_ error: Error, job: TransferJob, into problems: ProblemList, stopWhenFull: Bool = false) throws {
+        if stopWhenFull, (error as? NetworkError) == .noSpace { throw error }
         if error is CancellationError || (error as? NetworkError) == .cancelled { throw error }
         if let n = error as? NetworkError, n == .connectionLost || n == .timeout { throw n }
         problems.append("\(job.name): \(Redactor.redact((error as? LocalizedError)?.errorDescription ?? error.localizedDescription))")
@@ -239,14 +240,15 @@ public struct RemoteTransferEngine: RemoteOperationHandling {
     /// Wykonuje pliki z listy: po kolei albo (gdy `parallelism > 1`) kilkoma połączeniami naraz.
     /// Dodatkowe połączenia są otwierane na czas tej pracy i zawsze zamykane; jeśli nie da się ich otworzyć
     /// (np. limit połączeń na serwerze), praca idzie mniejszą liczbą połączeń.
-    func runPool(_ jobs: [TransferJob], connectionID: UUID, main: any FileProvider,
+    /// `stopWhenFull`: przy pobieraniu brak miejsca na tym Macu dotyczy wszystkich kolejnych plików, więc kończy całość.
+    func runPool(_ jobs: [TransferJob], connectionID: UUID, main: any FileProvider, stopWhenFull: Bool = false,
                  work: @escaping @Sendable (TransferJob, any FileProvider, Int) async throws -> Void) async throws -> [String] {
         let problems = ProblemList()
         let wanted = max(1, min(parallelism(), Self.maxParallel, jobs.count))
         if wanted == 1 {
             for job in jobs {
                 try Task.checkCancellation()
-                do { try await work(job, main, 0) } catch { try Self.absorb(error, job: job, into: problems) }
+                do { try await work(job, main, 0) } catch { try Self.absorb(error, job: job, into: problems, stopWhenFull: stopWhenFull) }
             }
             return problems.all
         }
@@ -265,7 +267,7 @@ public struct RemoteTransferEngine: RemoteOperationHandling {
                     group.addTask {
                         while let job = queue.next() {
                             try Task.checkCancellation()
-                            do { try await work(job, p, slot) } catch { try Self.absorb(error, job: job, into: problems) }
+                            do { try await work(job, p, slot) } catch { try Self.absorb(error, job: job, into: problems, stopWhenFull: stopWhenFull) }
                         }
                     }
                 }
@@ -523,6 +525,7 @@ public struct RemoteTransferEngine: RemoteOperationHandling {
                 if !resumed && ownTemp { try? FileManager.default.removeItem(at: old) }   // własna pozostałość — od początku
             }
             let partURL = tmp
+            var fetched = false
             journal?.register(.init(tmp: partURL.path, kind: .copy, original: nil))
             defer { journal?.unregister(tmpPath: partURL.path) }
             do {
@@ -533,12 +536,14 @@ public struct RemoteTransferEngine: RemoteOperationHandling {
                     ctx.meter.learnTotal(entry.size)
                     try await downloadFile(loc.path, size: entry.size, to: tmp, from: offset, provider: provider, meter: ctx.meter)
                 }
+                fetched = true
                 if replacing {
                     do { try await trasher.trash(finalTarget) } catch {
                         throw OperationError.trash(error, name: finalTarget.lastPathComponent)
                     }
                 }
                 try SafeRename.move(tmp, to: finalTarget)
+                HiddenFlag.clearTree(at: finalTarget)   // dopiero teraz: flagę może ustawić system w trakcie całego pobierania
             } catch {
                 // Zerwane połączenie przy pliku: część zostaje (poza dziennikiem) do jawnego wznowienia.
                 if !isDirectory, let partials, provider.capabilities.resume, Self.isInterruption(error),
@@ -546,6 +551,10 @@ public struct RemoteTransferEngine: RemoteOperationHandling {
                     partials.add(.init(direction: .download, connectionID: loc.connectionID, remote: loc.path.string,
                                        local: destDir.path, part: tmp.path, size: total, modified: entry.modified))
                     throw Interrupted(message: Self.interruptedMessage(error, done: have, total: total))
+                }
+                if isDirectory, let kept = Self.keepDownloadedPart(tmp, name: name, in: destDir, complete: fetched, after: error) {
+                    let message = "\(Redactor.redact((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)) To, co udało się pobrać, jest w folderze „\(kept.lastPathComponent)”."
+                    throw Self.isInterruption(error) ? Interrupted(message: message) : NetworkError.other(message)
                 }
                 try? FileManager.default.removeItem(at: tmp) // wyłącznie nasz plik/folder tymczasowy
                 throw error
@@ -555,6 +564,22 @@ public struct RemoteTransferEngine: RemoteOperationHandling {
             await noteInterruption(error, loc.connectionID)
             return Self.outcomeError(error, name: name)
         }
+    }
+
+    /// Nieudane pobranie folderu nie może wyrzucać plików, które już są na dysku (przy dużym folderze to godziny pracy).
+    /// Zostają pod nazwą, która nie udaje kompletu. `nil`: nie ma czego zachować albo nie wolno — anulowanie przez
+    /// użytkownika i brak miejsca (niedokończony folder zajmowałby resztę dysku); wtedy wołający sprząta.
+    static func keepDownloadedPart(_ tmp: URL, name: String, in destDir: URL, complete: Bool, after error: Error) -> URL? {
+        if error is CancellationError { return nil }
+        if let n = error as? NetworkError, n == .cancelled || n == .noSpace { return nil }
+        guard let walker = FileManager.default.enumerator(at: tmp, includingPropertiesForKeys: [.isRegularFileKey]),
+              walker.contains(where: { (($0 as? URL).flatMap { try? $0.resourceValues(forKeys: [.isRegularFileKey]) })?.isRegularFile == true })
+        else { return nil }
+        let base = destDir.appendingPathComponent("\(name) (\(complete ? "pobrane" : "niepełne"))")
+        let target = FileOperationEngine.exists(base) ? FileOperationEngine.uniqueURL(for: base, like: destDir) : base
+        guard (try? SafeRename.move(tmp, to: target)) != nil else { return nil }
+        HiddenFlag.clearTree(at: target)
+        return target
     }
 
     private func downloadFile(_ remote: RemotePath, size: Int64?, to tmp: URL, from offset: Int64 = 0, provider: any FileProvider,
@@ -577,7 +602,7 @@ public struct RemoteTransferEngine: RemoteOperationHandling {
         try await collectDownloads(remote, to: localDir, provider: provider, depth: 0, files: &files, problems: &problems)
         let sizes = files.compactMap(\.size)
         meter.learnTotal(sizes.count == files.count ? sizes.reduce(0, +) : nil)
-        problems += try await runPool(files, connectionID: connectionID, main: provider) { job, p, slot in
+        problems += try await runPool(files, connectionID: connectionID, main: provider, stopWhenFull: true) { job, p, slot in
             do { try await self.downloadFile(job.remote, size: job.size, to: job.local, provider: p, meter: meter, slot: slot) }
             catch { try? FileManager.default.removeItem(at: job.local); throw error }   // wyłącznie plik wewnątrz naszego folderu tymczasowego
         }
@@ -592,14 +617,25 @@ public struct RemoteTransferEngine: RemoteOperationHandling {
         guard depth < Self.maxDepth else { throw NetworkError.other("zbyt głęboka struktura folderów na serwerze (limit \(Self.maxDepth)).") }
         try Task.checkCancellation()
         let entries = try await provider.list(remote)
+        // Serwery rozróżniają wielkość liter, a dysk Maca zwykle nie: „README” i „readme” trafiłyby w ten sam plik.
+        let caseSensitive = (try? localDir.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?.volumeSupportsCaseSensitiveNames ?? false
+        var taken = Set<String>()
         for e in entries.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
             try Task.checkCancellation()
+            let key = e.name.precomposedStringWithCanonicalMapping
+            if e.kind == .file || e.kind == .directory, !taken.insert(caseSensitive ? key : key.lowercased()).inserted {
+                problems.append("„\(e.name)” (w tym folderze jest już element o nazwie różniącej się tylko wielkością liter)"); continue
+            }
             guard let target = LocalMapping.url(for: e.name, in: localDir) else { problems.append("„\(e.name)” (niedozwolona nazwa)"); continue }
             switch e.kind {
             case .symlink, .other: continue // nie rozwijamy dowiązań ani plików specjalnych
             case .directory:
                 try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
-                try await collectDownloads(try remote.appending(e.name), to: target, provider: provider, depth: depth + 1, files: &files, problems: &problems)
+                do { try await collectDownloads(try remote.appending(e.name), to: target, provider: provider, depth: depth + 1, files: &files, problems: &problems) }
+                catch {   // niedostępny podfolder nie przekreśla reszty (tak samo działa wysyłanie)
+                    if error is CancellationError || (error as? NetworkError) == .cancelled || Self.isInterruption(error) { throw error }
+                    problems.append("\(e.name): \(Redactor.redact((error as? LocalizedError)?.errorDescription ?? error.localizedDescription))")
+                }
             case .file:
                 files.append(TransferJob(remote: try remote.appending(e.name), local: target, size: e.size, name: e.name))
             }
